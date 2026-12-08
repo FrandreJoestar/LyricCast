@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "Cổng HTTP / WebSocket",
+  "Settings.Port.Desc": "Cổng truy cập LAN (1–65535). Mặc định 41234. Bật lại plugin sau khi thay đổi.",
+  "Settings.AccessToken.Label": "Mã truy cập",
+  "Settings.AccessToken.Desc": "Tự động tạo khi để trống. Thiết bị cần mã này (hoặc mã ghép nối) trong lần truy cập đầu tiên.",
+  "Settings.EnableCors.Label": "Cho phép yêu cầu khác nguồn",
+  "Settings.EnableCors.Desc": "Tắt mặc định. Chỉ bật khi gọi API từ một trang web khác.",
+  "Settings.MaxWebSocketClients.Label": "Số máy khách WebSocket tối đa",
+  "Settings.MaxWebSocketClients.Desc": "Các kết nối mới vượt giới hạn này bị từ chối (503). Phạm vi 1–32."
+}

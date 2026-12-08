@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "พอร์ต HTTP / WebSocket",
+  "Settings.Port.Desc": "พอร์ตเข้าถึง LAN (1–65535) ค่าเริ่มต้น 41234 เปิดใช้งานปลั๊กอินใหม่หลังแก้ไข",
+  "Settings.AccessToken.Label": "โทเค็นการเข้าถึง",
+  "Settings.AccessToken.Desc": "สร้างอัตโนมัติเมื่อเว้นว่าง อุปกรณ์ต้องใช้โทเค็นนี้ (หรือรหัสจับคู่) เมื่อเชื่อมต่อครั้งแรก",
+  "Settings.EnableCors.Label": "อนุญาตคำขอข้ามต้นทาง",
+  "Settings.EnableCors.Desc": "ปิดโดยค่าเริ่มต้น เปิดเฉพาะเมื่อเรียก API จากหน้าเว็บอื่น",
+  "Settings.MaxWebSocketClients.Label": "จำนวนไคลเอนต์ WebSocket สูงสุด",
+  "Settings.MaxWebSocketClients.Desc": "การเชื่อมต่อใหม่ที่เกินขีดจำกัดนี้จะถูกปฏิเสธ (503) ช่วง 1–32"
+}

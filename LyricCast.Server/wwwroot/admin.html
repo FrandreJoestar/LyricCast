@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080C">
+<title>LyricCast · 设备配对</title>
+<style>
+  :root{
+    color-scheme: dark;
+    --ink:#07080C; --ink-2:#0B0D14; --hair:rgba(237,231,220,.09);
+    --text:#EDE7DC; --dim:#7A746A; --ash:#98928A;
+    --warm:#F4B25F; --hot:#FFF0CE; --muted:#8B8580;
+    --font-display:"Avenir Next Condensed","Segoe UI Variable Display","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+    --font-text:"Segoe UI Variable Text","SF Pro Text","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --font-mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--ink); color:var(--text); font-family:var(--font-text);
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  .haze{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(110% 70% at 50% 0%, rgba(244,178,95,.09), transparent 60%);}
+  main{position:relative; max-width:960px; margin:0 auto; padding:44px 28px 72px;}
+  header{display:flex; align-items:flex-end; justify-content:space-between; gap:18px; flex-wrap:wrap;}
+  .brand{font-family:var(--font-display); font-weight:700; font-size:22px; letter-spacing:.02em}
+  .brand small{display:block; margin-top:6px; font-family:var(--font-mono); font-size:10px;
+    letter-spacing:.22em; text-transform:uppercase; color:var(--warm); font-weight:500}
+  .loopback{font-family:var(--font-mono); font-size:10px; letter-spacing:.14em; color:var(--muted)}
+  section{margin-top:34px; border:1px solid var(--hair); border-radius:18px; background:var(--ink-2);
+    padding:24px 24px 22px; box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  h2{margin:0 0 4px; font-family:var(--font-display); font-size:16px; letter-spacing:.03em; font-weight:700}
+  .sub{margin:0 0 20px; color:var(--muted); font-size:12px; line-height:1.65}
+  .pairing{display:flex; align-items:center; justify-content:space-between; gap:22px; flex-wrap:wrap}
+  .code{
+    font-family:var(--font-mono); font-size:clamp(34px, 7vw, 52px); font-weight:700;
+    letter-spacing:.18em; color:var(--warm); line-height:1.1; user-select:all;
+  }
+  .code.placeholder{color:var(--dim); letter-spacing:.06em; font-size:clamp(20px,4vw,26px)}
+  .meta-line{margin-top:12px; font-family:var(--font-mono); font-size:11px; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--muted); display:flex; gap:16px; flex-wrap:wrap}
+  .meta-line b{color:var(--text); font-weight:600}
+  .state{display:inline-flex; align-items:center; gap:7px}
+  .dot{width:7px; height:7px; border-radius:50%; background:#4B4750}
+  .dot.on{background:var(--warm); box-shadow:0 0 10px rgba(244,178,95,.75)}
+  .dot.warn{background:#E2A03F}
+  .dot.bad{background:#C25A4A}
+  button{font-family:inherit; cursor:pointer; border-radius:10px; padding:10px 16px; font-size:12px;
+    border:1px solid var(--hair); background:transparent; color:var(--ash); transition:.18s}
+  button:hover:not(:disabled){color:var(--text); border-color:rgba(237,231,220,.22)}
+  button.primary{background:var(--warm); border-color:var(--warm); color:#1A1206; font-weight:700}
+  button.primary:hover{background:#FFC378; border-color:#FFC378; color:#1A1206}
+  button.danger{color:#D98F80; border-color:rgba(217,143,128,.3)}
+  button:disabled{opacity:.45; cursor:default}
+  .devices{display:flex; flex-direction:column; gap:10px; margin-top:8px}
+  .device{display:flex; align-items:center; justify-content:space-between; gap:18px;
+    padding:14px 16px; border:1px solid var(--hair); border-radius:12px; background:#0E1018}
+  .device .name{font-weight:600; font-size:14px; word-break:break-word}
+  .device .info{margin-top:5px; font-family:var(--font-mono); font-size:10px; letter-spacing:.08em;
+    color:var(--muted); display:flex; gap:14px; flex-wrap:wrap}
+  .empty{padding:18px 4px; color:var(--muted); font-size:12px; line-height:1.8}
+  .empty code{font-family:var(--font-mono); color:var(--ash)}
+  .toast{position:fixed; left:50%; bottom:28px; transform:translateX(-50%);
+    padding:10px 16px; border-radius:10px; background:#1A1C26; border:1px solid var(--hair);
+    color:var(--text); font-size:12px; opacity:0; transition:.2s; pointer-events:none}
+  .toast.show{opacity:1}
+  .toast.bad{border-color:rgba(217,143,128,.45); color:#F0B7AA}
+  footer{margin-top:28px; font-size:11px; line-height:1.8; color:#6C6771}
+  @media (max-width:560px){
+    main{padding:28px 18px 56px}
+    section{padding:20px 18px}
+    .pairing{align-items:flex-start}
+  }
+</style>
+</head>
+<body>
+<div class="haze"></div>
+<main>
+  <header>
+    <div class="brand">LyricCast<small>设备配对</small></div>
+    <div class="loopback">仅本机回环访问 · 127.0.0.1</div>
+  </header>
+
+  <section>
+    <h2>当前配对码</h2>
+    <p class="sub">在手机的 LyricCast 页面输入下面的 8 位配对码。配对码 3 分钟内有效，成功使用一次后立即失效。</p>
+    <div class="pairing">
+      <div>
+        <div class="code placeholder" id="code">尚未生成</div>
+        <div class="meta-line">
+          <span class="state"><i class="dot" id="stateDot"></i><span id="stateText">—</span></span>
+          <span>剩余 <b id="countdown">--:--</b></span>
+          <span>已配对 <b id="deviceCount">0</b> 台</span>
+        </div>
+      </div>
+      <button class="primary" id="regenerate">重新生成配对码</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>已配对设备</h2>
+    <p class="sub">撤销后该设备会立即失去访问权限，已经建立的 WebSocket 也会被断开。其他设备不受影响。</p>
+    <div class="devices" id="devices"></div>
+    <div class="empty" id="devicesEmpty">还没有已配对设备。手机首次配对成功后，会显示在这里。</div>
+  </section>
+
+  <footer>
+    管理接口只允许本机回环地址访问，且需要带自定义请求头。回环限制不等于管理员身份认证，本机其他进程仍可能访问该页面。<br>
+    局域网 HTTP 不提供传输加密；请不要在不可信的 Wi-Fi 下使用。
+  </footer>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const ADMIN_HEADER = 'X-LyricCast-Admin';
+
+  let lastState = '';
+  let toastTimer = 0;
+
+  function toast(text, bad) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.toggle('bad', !!bad);
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  async function api(path, options) {
+    const opts = Object.assign({ cache: 'no-store', headers: {} }, options || {});
+    opts.headers[ADMIN_HEADER] = '1';
+    opts.headers['Accept'] = 'application/json';
+    if (opts.body) opts.headers['Content-Type'] = 'application/json';
+
+    const response = await fetch(path, opts);
+    let data = null;
+    try { data = await response.json(); } catch { /* ignore */ }
+
+    if (!response.ok) {
+      const error = (data && data.error) || ('HTTP ' + response.status);
+      const err = new Error(error);
+      err.status = response.status;
+      err.data = data;
+      throw err;
+    }
+
+    return data;
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+
+  function formatCountdown(ms) {
+    if (ms <= 0) return '00:00';
+    const total = Math.ceil(ms / 1000);
+    return pad(Math.floor(total / 60)) + ':' + pad(total % 60);
+  }
+
+  function formatRelative(ms) {
+    if (!ms) return '未知';
+    const diff = Date.now() - ms;
+    if (diff < 60_000) return '刚刚';
+    if (diff < 3_600_000) return Math.floor(diff / 60_000) + ' 分钟前';
+    if (diff < 86_400_000) return Math.floor(diff / 3_600_000) + ' 小时前';
+    return Math.floor(diff / 86_400_000) + ' 天前';
+  }
+
+  function formatDate(ms) {
+    if (!ms) return '未知';
+    const d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function renderPairing(data) {
+    lastState = data.state;
+
+    const codeEl = $('code');
+    const dot = $('stateDot');
+    const text = $('stateText');
+
+    dot.className = 'dot';
+    codeEl.classList.toggle('placeholder', !data.code);
+
+    if (data.state === 'Active' && data.code) {
+      codeEl.textContent = data.code;
+      text.textContent = data.remainingMs < 30_000 ? '配对码即将过期' : '配对码有效';
+      dot.classList.add(data.remainingMs < 30_000 ? 'warn' : 'on');
+    } else {
+      const map = {
+        NotGenerated: ['尚未生成配对码', ''],
+        Consumed: ['配对码已使用', 'bad'],
+        Expired: ['配对码已过期', 'warn'],
+        Revoked: ['配对码已失效', 'bad']
+      };
+      const item = map[data.state] || ['—', ''];
+      codeEl.textContent = item[0];
+      text.textContent = item[0];
+      dot.classList.add(item[1] || '');
+    }
+
+    $('countdown').textContent = data.state === 'Active' ? formatCountdown(data.remainingMs) : '--:--';
+    $('deviceCount').textContent = String(data.deviceCount ?? 0);
+    $('regenerate').textContent = data.state === 'Active' ? '重新生成配对码' : '生成配对码';
+  }
+
+  function tickCountdown() {
+    if (lastState !== 'Active') return;
+
+    const el = $('countdown');
+    const parts = el.textContent.split(':');
+    if (parts.length !== 2) return;
+
+    let seconds = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    if (!Number.isFinite(seconds)) return;
+
+    seconds = Math.max(0, seconds - 1);
+    el.textContent = pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+  }
+
+  function renderDevices(data) {
+    const container = $('devices');
+    container.innerHTML = '';
+
+    const list = Array.isArray(data.devices) ? data.devices : [];
+    $('devicesEmpty').style.display = list.length ? 'none' : 'block';
+
+    for (const device of list) {
+      const row = document.createElement('div');
+      row.className = 'device';
+
+      const left = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = device.name || '未命名设备';
+
+      const info = document.createElement('div');
+      info.className = 'info';
+      const created = document.createElement('span');
+      created.textContent = '创建于 ' + formatDate(device.createdAtUnixMs);
+      const seen = document.createElement('span');
+      seen.textContent = '最近活动 ' + formatRelative(device.lastSeenAtUnixMs);
+      const expires = document.createElement('span');
+      expires.textContent = '有效至 ' + formatDate(device.expiresAtUnixMs);
+      info.append(created, seen, expires);
+
+      left.append(name, info);
+
+      const button = document.createElement('button');
+      button.className = 'danger';
+      button.textContent = '撤销';
+      button.addEventListener('click', () => revoke(device));
+
+      row.append(left, button);
+      container.appendChild(row);
+    }
+  }
+
+  async function refreshPairing() {
+    try {
+      renderPairing(await api('/api/admin/pairing'));
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function refreshDevices() {
+    try {
+      renderDevices(await api('/api/admin/devices'));
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  function handleError(error) {
+    if (error && error.status === 429) {
+      toast('操作过于频繁，请稍后再试', true);
+      return;
+    }
+    if (error && error.status === 403) {
+      toast('管理接口仅允许本机回环访问', true);
+      return;
+    }
+    toast('请求失败：' + (error && error.message ? error.message : '未知错误'), true);
+  }
+
+  async function regenerate() {
+    $('regenerate').disabled = true;
+    try {
+      renderPairing(await api('/api/admin/pairing/regenerate', { method: 'POST' }));
+      toast('已生成新的配对码，旧码立即失效');
+    } catch (error) {
+      handleError(error);
+    } finally {
+      $('regenerate').disabled = false;
+    }
+  }
+
+  async function revoke(device) {
+    const label = device.name || device.id;
+    if (!confirm('撤销设备「' + label + '」的访问权限？该设备需要重新配对。')) return;
+
+    try {
+      await api('/api/admin/devices/revoke', {
+        method: 'POST',
+        body: JSON.stringify({ deviceId: device.id })
+      });
+      toast('已撤销「' + label + '」');
+      await refreshDevices();
+      await refreshPairing();
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  $('regenerate').addEventListener('click', regenerate);
+
+  refreshPairing();
+  refreshDevices();
+  setInterval(tickCountdown, 1000);
+  setInterval(refreshPairing, 3000);
+  setInterval(refreshDevices, 8000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "Port HTTP / WebSocket",
+  "Settings.Port.Desc": "Port akses LAN (1–65535). Default 41234. Aktifkan ulang plugin setelah diubah.",
+  "Settings.AccessToken.Label": "Token akses",
+  "Settings.AccessToken.Desc": "Dibuat otomatis jika kosong. Perangkat memerlukannya (atau kode pemasangan) saat akses pertama.",
+  "Settings.EnableCors.Label": "Izinkan permintaan lintas asal",
+  "Settings.EnableCors.Desc": "Nonaktif secara default. Aktifkan hanya saat memanggil API dari halaman web lain.",
+  "Settings.MaxWebSocketClients.Label": "Maksimum klien WebSocket",
+  "Settings.MaxWebSocketClients.Desc": "Koneksi baru di atas batas ini ditolak (503). Rentang 1–32."
+}

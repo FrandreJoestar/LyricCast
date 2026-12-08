@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "HTTP-/WebSocket-Port",
+  "Settings.Port.Desc": "LAN-Port (1–65535). Standard 41234. Plugin nach der Änderung neu aktivieren.",
+  "Settings.AccessToken.Label": "Zugriffstoken",
+  "Settings.AccessToken.Desc": "Wird bei leerem Feld automatisch erzeugt. Geräte benötigen es (oder einen Kopplungscode) beim ersten Zugriff.",
+  "Settings.EnableCors.Label": "Cross-Origin-Anfragen erlauben",
+  "Settings.EnableCors.Desc": "Standardmäßig aus. Nur aktivieren, wenn die API von einer anderen Webseite aufgerufen wird.",
+  "Settings.MaxWebSocketClients.Label": "Max. WebSocket-Clients",
+  "Settings.MaxWebSocketClients.Desc": "Neue Verbindungen über diesem Limit werden mit 503 abgelehnt. Bereich 1–32."
+}

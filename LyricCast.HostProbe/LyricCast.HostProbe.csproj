@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<EnableDynamicLoading>true</EnableDynamicLoading>
+		<AssemblyName>LyricCast.HostProbe</AssemblyName>
+		<RootNamespace>LyricCast.HostProbe</RootNamespace>
+		<Version>0.2.0</Version>
+		<Authors>LyricCast</Authors>
+		<Company>LyricCast</Company>
+		<!--
+		    必须设置 RepositoryUrl：宿主 PluginItemControl 会把该字符串绑定到 Uri 类型属性，
+		    空字符串会在打开“设置 → 插件”时抛 ArgumentException（已实测导致宿主未处理异常退出）。
+		-->
+		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+		<NoWarn>$(NoWarn);MSB3277;NETSDK1206</NoWarn>
+	</PropertyGroup>
+
+	<!--
+	    宿主（Microsoft Store 安装版）程序集位置。
+	    这里刻意引用“已安装的宿主”，保证编译期绑定的是真正会加载插件的那个二进制。
+	-->
+	<PropertyGroup>
+		<HostAppDir>C:\Program Files\WindowsApps\37412.BetterLyrics_1.3.563.0_x64__rd1g0rsrrtxw8\BetterLyrics.WinUI3</HostAppDir>
+	</PropertyGroup>
+
+	<!--
+	    全部宿主程序集都使用 Private=false：
+	    编译期可强类型引用，运行期不复制到插件目录，从而走 AssemblyLoadContext.Default 回退，
+	    与宿主共享同一份类型/静态成员（Ioc.Default、IGsmtcService、IPlugin）。
+	-->
+	<ItemGroup>
+		<Reference Include="BetterLyrics.Sdk">
+			<HintPath>$(HostAppDir)\BetterLyrics.Sdk.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="BetterLyrics.Core">
+			<HintPath>$(HostAppDir)\BetterLyrics.Core.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="CommunityToolkit.Mvvm">
+			<HintPath>$(HostAppDir)\CommunityToolkit.Mvvm.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="Microsoft.Extensions.DependencyInjection.Abstractions">
+			<HintPath>$(HostAppDir)\Microsoft.Extensions.DependencyInjection.Abstractions.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+	</ItemGroup>
+
+</Project>

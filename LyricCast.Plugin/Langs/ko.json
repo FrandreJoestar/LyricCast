@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "HTTP / WebSocket 포트",
+  "Settings.Port.Desc": "LAN 접속 포트(1–65535)입니다. 기본값은 41234입니다. 변경 후 플러그인을 다시 활성화하세요.",
+  "Settings.AccessToken.Label": "액세스 토큰",
+  "Settings.AccessToken.Desc": "비어 있으면 자동 생성됩니다. 기기 첫 접속 시 토큰 또는 페어링 코드가 필요합니다.",
+  "Settings.EnableCors.Label": "교차 출처 요청 허용",
+  "Settings.EnableCors.Desc": "기본적으로 꺼져 있습니다. 다른 웹 페이지에서 API를 호출할 때만 켜세요.",
+  "Settings.MaxWebSocketClients.Label": "최대 WebSocket 클라이언트 수",
+  "Settings.MaxWebSocketClients.Desc": "이 수를 초과하는 새 연결은 503으로 거부됩니다. 범위 1–32."
+}

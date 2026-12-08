@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "Porta HTTP / WebSocket",
+  "Settings.Port.Desc": "Porta di accesso LAN (1–65535). Predefinita 41234. Riattiva il plugin dopo la modifica.",
+  "Settings.AccessToken.Label": "Token di accesso",
+  "Settings.AccessToken.Desc": "Generato automaticamente se vuoto. I dispositivi lo richiedono (o un codice di abbinamento) al primo accesso.",
+  "Settings.EnableCors.Label": "Consenti richieste cross-origin",
+  "Settings.EnableCors.Desc": "Disattivato per impostazione predefinita. Attivalo solo per chiamare l'API da un'altra pagina web.",
+  "Settings.MaxWebSocketClients.Label": "Numero massimo di client WebSocket",
+  "Settings.MaxWebSocketClients.Desc": "Le nuove connessioni oltre questo limite vengono rifiutate con 503. Intervallo 1–32."
+}

@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "منفذ HTTP / WebSocket",
+  "Settings.Port.Desc": "منفذ الوصول إلى الشبكة المحلية (1–65535). الافتراضي 41234. أعد تمكين الإضافة بعد التغيير.",
+  "Settings.AccessToken.Label": "رمز الوصول",
+  "Settings.AccessToken.Desc": "يُولَّد تلقائيًا عند تركه فارغًا. تحتاجه الأجهزة (أو رمز اقتران) عند أول اتصال.",
+  "Settings.EnableCors.Label": "السماح بطلبات المصادر المتقاطعة",
+  "Settings.EnableCors.Desc": "معطّل افتراضيًا. فعّله فقط عند استدعاء الواجهة من صفحة ويب أخرى.",
+  "Settings.MaxWebSocketClients.Label": "الحد الأقصى لعملاء WebSocket",
+  "Settings.MaxWebSocketClients.Desc": "تُرفض الاتصالات الجديدة فوق هذا الحد بالرمز 503. النطاق 1–32."
+}

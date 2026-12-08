@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "Port HTTP / WebSocket",
+  "Settings.Port.Desc": "Port akses LAN (1–65535). Lalai 41234. Dayakan semula pemalam selepas diubah.",
+  "Settings.AccessToken.Label": "Token akses",
+  "Settings.AccessToken.Desc": "Dijana secara automatik jika kosong. Peranti memerlukannya (atau kod pasangan) pada akses pertama.",
+  "Settings.EnableCors.Label": "Benarkan permintaan silang asal",
+  "Settings.EnableCors.Desc": "Dimatikan secara lalai. Dayakan hanya apabila memanggil API daripada halaman web lain.",
+  "Settings.MaxWebSocketClients.Label": "Maksimum klien WebSocket",
+  "Settings.MaxWebSocketClients.Desc": "Sambungan baharu melebihi had ini ditolak (503). Julat 1–32."
+}

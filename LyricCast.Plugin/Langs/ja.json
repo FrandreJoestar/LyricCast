@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "HTTP / WebSocket ポート",
+  "Settings.Port.Desc": "LAN アクセスポート（1–65535）。既定値は 41234。変更後はプラグインを再度有効にしてください。",
+  "Settings.AccessToken.Label": "アクセストークン",
+  "Settings.AccessToken.Desc": "空の場合は自動生成されます。初回アクセス時にトークンまたはペアリングコードが必要です。",
+  "Settings.EnableCors.Label": "クロスオリジンアクセスを許可",
+  "Settings.EnableCors.Desc": "既定ではオフ。他の Web ページから API を呼ぶ場合のみ有効にしてください。",
+  "Settings.MaxWebSocketClients.Label": "WebSocket クライアントの最大数",
+  "Settings.MaxWebSocketClients.Desc": "この数を超える新規接続は 503 で拒否されます。範囲は 1–32。"
+}

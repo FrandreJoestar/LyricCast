@@ -1,0 +1,13 @@
+{
+  "Settings.Port.Label": "HTTP / WebSocket 連接埠",
+  "Settings.Port.Desc": "區域網路存取連接埠，範圍 1–65535，預設 41234。修改後需重新啟用外掛。",
+  "Settings.AccessToken.Label": "存取權杖",
+  "Settings.AccessToken.Desc": "留空時自動產生；裝置首次存取需要它或一次性配對碼。",
+  "Settings.EnableCors.Label": "允許跨來源存取",
+  "Settings.EnableCors.Desc": "預設關閉。僅在需要從其他網頁呼叫介面時開啟。",
+  "Settings.MaxWebSocketClients.Label": "最大 WebSocket 用戶端數",
+  "Settings.MaxWebSocketClients.Desc": "超過此數量後新連線會被拒絕（503），範圍 1–32。",
+  "Settings.Pairing.Label": "裝置配對",
+  "Settings.Pairing.Desc": "在電腦上開啟配對頁面，查看目前配對碼並管理已配對裝置。",
+  "Settings.Pairing.Button": "開啟配對頁面"
+}

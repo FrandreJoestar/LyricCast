@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "HTTP / WebSocket पोर्ट",
+  "Settings.Port.Desc": "LAN एक्सेस पोर्ट (1–65535)। डिफ़ॉल्ट 41234। बदलने के बाद प्लगइन को फिर से सक्षम करें।",
+  "Settings.AccessToken.Label": "एक्सेस टोकन",
+  "Settings.AccessToken.Desc": "खाली होने पर स्वतः बनाया जाता है। पहली बार कनेक्ट करते समय डिवाइस को यह (या पेयरिंग कोड) चाहिए।",
+  "Settings.EnableCors.Label": "क्रॉस-ओरिजिन अनुरोध अनुमत करें",
+  "Settings.EnableCors.Desc": "डिफ़ॉल्ट रूप से बंद। केवल किसी दूसरे वेब पेज से API कॉल करते समय सक्षम करें।",
+  "Settings.MaxWebSocketClients.Label": "अधिकतम WebSocket क्लाइंट",
+  "Settings.MaxWebSocketClients.Desc": "इस सीमा से अधिक नए कनेक्शन 503 के साथ अस्वीकार किए जाते हैं। सीमा 1–32।"
+}

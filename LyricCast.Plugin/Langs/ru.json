@@ -1,0 +1,10 @@
+{
+  "Settings.Port.Label": "Порт HTTP / WebSocket",
+  "Settings.Port.Desc": "Порт доступа к локальной сети (1–65535). По умолчанию 41234. После изменения повторно включите плагин.",
+  "Settings.AccessToken.Label": "Токен доступа",
+  "Settings.AccessToken.Desc": "Создаётся автоматически, если пуст. Устройствам нужен он (или код сопряжения) при первом подключении.",
+  "Settings.EnableCors.Label": "Разрешить кросс-доменные запросы",
+  "Settings.EnableCors.Desc": "Отключено по умолчанию. Включайте только для вызова API с другой веб-страницы.",
+  "Settings.MaxWebSocketClients.Label": "Максимум клиентов WebSocket",
+  "Settings.MaxWebSocketClients.Desc": "Новые подключения сверх этого лимита отклоняются (503). Диапазон 1–32."
+}

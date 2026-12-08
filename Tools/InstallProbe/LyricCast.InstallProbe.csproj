@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<EnableDynamicLoading>true</EnableDynamicLoading>
+		<AssemblyName>LyricCast.InstallProbe</AssemblyName>
+		<RootNamespace>LyricCast.InstallProbe</RootNamespace>
+		<Version>0.1.0</Version>
+		<Authors>LyricCast</Authors>
+		<Company>LyricCast</Company>
+		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+		<HostAppDir>C:\Program Files\WindowsApps\37412.BetterLyrics_1.3.551.0_x64__rd1g0rsrrtxw8\BetterLyrics.WinUI3</HostAppDir>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Reference Include="BetterLyrics.Sdk">
+			<HintPath>$(HostAppDir)\BetterLyrics.Sdk.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="BetterLyrics.Core">
+			<HintPath>$(HostAppDir)\BetterLyrics.Core.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="CommunityToolkit.Mvvm">
+			<HintPath>$(HostAppDir)\CommunityToolkit.Mvvm.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+	</ItemGroup>
+
+</Project>

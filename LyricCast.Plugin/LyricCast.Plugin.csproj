@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<EnableDynamicLoading>true</EnableDynamicLoading>
+		<AssemblyName>LyricCast.Plugin</AssemblyName>
+		<RootNamespace>LyricCast.Plugin</RootNamespace>
+		<Version>0.1.0</Version>
+		<Authors>LyricCast</Authors>
+		<Company>LyricCast</Company>
+		<!-- 宿主 PluginItemControl 会把该值绑定到 Uri；为空会抛 ArgumentException 导致宿主崩溃 -->
+		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+	</PropertyGroup>
+
+	<!-- 已安装宿主（Microsoft Store 版）的程序集位置 -->
+	<PropertyGroup>
+		<HostAppDir>C:\Program Files\WindowsApps\37412.BetterLyrics_1.3.563.0_x64__rd1g0rsrrtxw8\BetterLyrics.WinUI3</HostAppDir>
+	</PropertyGroup>
+
+	<!--
+	    宿主程序集一律 Private=false：运行期走 AssemblyLoadContext.Default 回退，
+	    不复制、不写 deps 运行时资产，保证类型身份与静态成员（Ioc.Default）共享。
+	-->
+	<ItemGroup>
+		<Reference Include="BetterLyrics.Sdk">
+			<HintPath>$(HostAppDir)\BetterLyrics.Sdk.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="BetterLyrics.Core">
+			<HintPath>$(HostAppDir)\BetterLyrics.Core.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="CommunityToolkit.Mvvm">
+			<HintPath>$(HostAppDir)\CommunityToolkit.Mvvm.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+	</ItemGroup>
+
+	<!-- 自己的网络层（不含任何宿主引用），会随 .blp 一起分发 -->
+	<ItemGroup>
+		<ProjectReference Include="..\LyricCast.Server\LyricCast.Server.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Update="Langs\*.json">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+</Project>

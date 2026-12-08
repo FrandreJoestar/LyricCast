@@ -1,0 +1,13 @@
+{
+  "Settings.Port.Label": "HTTP / WebSocket 端口",
+  "Settings.Port.Desc": "局域网访问端口，范围 1–65535，默认 41234。修改后需重新启用插件。",
+  "Settings.AccessToken.Label": "访问令牌",
+  "Settings.AccessToken.Desc": "留空时自动生成；设备首次访问需要它或一次性配对码。",
+  "Settings.EnableCors.Label": "允许跨域访问",
+  "Settings.EnableCors.Desc": "默认关闭。仅在需要从其他网页调用接口时开启。",
+  "Settings.MaxWebSocketClients.Label": "最大 WebSocket 客户端数",
+  "Settings.MaxWebSocketClients.Desc": "超过该数量后新连接会被拒绝（503），范围 1–32。",
+  "Settings.Pairing.Label": "设备配对",
+  "Settings.Pairing.Desc": "在电脑上打开配对页面，查看当前配对码并管理已配对设备。",
+  "Settings.Pairing.Button": "打开配对页面"
+}
