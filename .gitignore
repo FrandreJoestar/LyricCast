@@ -13,6 +13,7 @@
 /.screenshots/
 /appx-diagnostic.binlog
 /Test*.ps1
+/Tools/env-probe/
 .vs/
 *.user
 
