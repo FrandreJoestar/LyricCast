@@ -1,0 +1,352 @@
+# LyricCast 前端模块化：依赖分析 + 构建方案（第一阶段）
+
+> 日期：2026-12-10
+> 任务书：`docs/Split.md`
+> 阶段：**只提交依赖分析与构建方案**，未修改任何生产代码（`wwwroot/index.html` 仍是当前版本）。
+
+---
+
+## 0. 结论摘要
+
+| 问题 | 结论 |
+|---|---|
+| 能不能拆 | 能。当前是单个 IIFE，顶层 102 个声明，耦合点集中在 12 个共享可变变量 |
+| 拆成几个模块 | **10 个**（9 个业务 + 1 个诊断），见 §2 |
+| 用什么构建 | **esbuild**（单依赖、秒级、无需配置） |
+| 生产产物形态 | 推荐 **构建后内联回单个 `index.html`**（保持 1 个请求） |
+| 为什么不是"一个 JS + 一个 CSS" | 我们的服务器**每个请求一个 TCP 连接**且 `Cache-Control: no-store`；拆成 2 个文件在 Pad 上冷加载 **+570ms**（实测依据见 §3.2） |
+| 首屏能否不退化 | 内联方案 **不退化**（请求数 0 变化、体积略减）；两文件方案需要先加 keep-alive |
+| 迁移方式 | 8 个可独立发版的小步，每步都有回归清单与回滚方式 |
+
+**需要你确认的 3 个决策点**见 §7。
+
+---
+
+## 1. 现状量化
+
+### 1.1 文件构成
+
+| 部分 | 行数 | 字节 |
+|---|---|---|
+| `<head>` + DOM + 空行 | ~54 | ~2.0 KB |
+| CSS（`<style>` 内联） | 283 | 12.0 KB |
+| JS（`<script>` 内联） | **1862** | 68.6 KB |
+| **合计** | **2199** | **82.6 KB** |
+
+单文件、零外部依赖、由 `LyricCast.Server.dll` 作为嵌入资源原样返回（`Assembly.GetManifestResourceStream("LyricCast.Server.wwwroot.index.html")`）。**没有构建步骤。**
+
+### 1.2 JS 区块（现有 banner 注释划分）
+
+| 行号 | 行数 | 区块 |
+|---|---|---|
+| 348 | 151 | 状态（时钟锚点 / 到达延迟补偿 / trim / RTT 探测） |
+| 499 | 157 | 连接（WebSocket / 重连 / 配对 / 认证探测） |
+| 656 | 94 | 快照 / 位置（hello / playback / position 应用） |
+| 750 | 34 | 歌曲 / 封面 |
+| 784 | 116 | 封面取色 → 配色派生 → 环境光 |
+| 900 | 26 | 歌词渲染（入口） |
+| 926 | 158 | 行内测量 / 版式 / 弹簧（含 `Spring` 类、`solveSpring`） |
+| 1084 | 288 | 歌词渲染（buildLines / measure / applyLayout / applyTiers / stepSprings） |
+| 1372 | 213 | 手势滚动（拖拽 / 惯性 / 橡皮筋 / 恢复跟随） |
+| 1585 | 92 | 逐字遮罩（sweepFront / paintSpan / setSweepAll） |
+| 1677 | 59 | 每帧（`frame()`） |
+| 1736 | 53 | 间奏点 |
+| 1789 | 43 | 交互绑定（配对按钮 / 音译开关 / resize / visibility） |
+| 1832 | 352 | 诊断（`?diag=1`） |
+| 2184 | 11 | 启动 |
+
+### 1.3 依赖实测
+
+用脚本解析顶层声明（`function` / `class` / `const|let` 赋值）并统计跨声明引用：
+
+- 顶层声明 **102 个**，覆盖 1656 行（脚本共 1862 行）；
+- **扇入最高的 12 个符号**：
+
+| 被引用 | 次数 | 属性 |
+|---|---|---|
+| `$` | 11 | 纯函数（`getElementById`） |
+| `layoutAnchor` | 6 | **共享可变状态** |
+| `viewport` | 6 | DOM 常量 |
+| `serverClockOffset` | 5 | **时钟状态** |
+| `setConn` | 5 | 视图函数 |
+| `seekScroll` | 5 | **跨层标志位** |
+| `nowMs` | 5 | 时钟唯一出口 |
+| `activeIndex` | 5 | **渲染状态** |
+| `viewH` | 5 | **渲染状态** |
+| `posBase` | 4 | **时钟状态** |
+| `trimMs` | 4 | **时钟状态** |
+| `updateStatus` | 4 | 视图函数 |
+
+**关键结论**：耦合不是"函数互相调用"，而是**共享可变状态**。所以模块边界必须按"谁拥有这块状态"来划，而不是按函数名划；否则拆完会出现同一份状态被两个模块各改一次。
+
+`seekScroll` 是唯一的**跨层标志位**（时钟层写、渲染层读并清除），拆分时必须改成显式调用（如 `renderer.requestSeekLayout()`）。
+
+---
+
+## 2. 模块划分
+
+### 2.1 依赖图（→ 表示"依赖"）
+
+```
+                        ┌─────────────┐
+                        │   app.js    │  组装 + 生命周期
+                        └──┬───┬───┬──┘
+             ┌─────────────┘   │   └──────────────┐
+             ▼                 ▼                  ▼
+      ┌────────────┐    ┌────────────┐    ┌─────────────┐
+      │  net.js    │    │  ui.js     │    │  diag.js    │  (?diag=1)
+      └─────┬──────┘    └─────┬──────┘    └──┬───┬───┬──┘
+            │                 │              │   │   │
+            ▼                 ▼              ▼   ▼   ▼
+      ┌───────────────────────────────┐  clock renderer gesture
+      │          clock.js             │   （只读接口）
+      │  PlaybackClock（唯一时间权威）│
+      └─────┬─────────────────────────┘
+            │ nowMs()
+            ▼
+      ┌──────────────┐   ┌──────────┐   ┌─────────────┐
+      │ lyrics-data  │──▶│ renderer │──▶│  gesture.js │
+      │ （纯数据）   │   │  .js     │◀──│             │
+      └──────────────┘   └────┬─────┘   └─────────────┘
+                              │
+                        ┌─────▼─────┐   ┌─────────────┐
+                        │ spring.js │   │ ambient.js  │
+                        └───────────┘   └─────────────┘
+```
+
+依赖方向是**单向**的：`app → net/ui/diag → clock → renderer → spring`，`gesture → renderer`（只通过 renderer 的 API 改位移），`ambient` 独立。
+
+### 2.2 模块清单（含归属状态与对外 API）
+
+| # | 模块 | 行数估 | **拥有的状态** | 对外 API | 依赖 |
+|---|---|---|---|---|---|
+| 1 | `clock.js`<br>PlaybackClock | ~190 | `posBase` `posAt` `playing` `needRecalibrate` `serverClockOffset` `probeRttMs` `probeSamples` `skewRing` `trimMs` | `nowMs()` `onSnapshot(d, full)` `onPosition(d)` `setPlaying(p)` `getTrim()/setTrim(v)` `probeRtt()` `recalibrate()` | — |
+| 2 | `net.js`<br>通信/认证 | ~210 | `ws` `reconnectTimer` `reconnectDelay` `connection` | `connect({onMessage,onOpen,onClose})` `scheduleReconnect()` `verifyAuth()` `pair(code,name)` `close()` | ui（提示）、app（回调） |
+| 3 | `lyrics-data.js`<br>歌词数据 | ~110 | 无（纯函数） | `normalize(linesDto, durationMs)` `tokenize(text)` | — |
+| 4 | `spring.js` | ~120 | 无（纯类） | `class Spring` `solveSpring()` | — |
+| 5 | `renderer.js`<br>LyricsRenderer | ~640 | `lines` `layoutAnchor` `styleLine` `viewH` `gapPx` `layoutReady` `activeIndex` `lastGapLine` `manualOffset`（由 gesture 通过 API 改） | `setLyrics(dto)` `setEmpty(text)` `clear()` `frame(dt, now)` `requestSeekLayout()` `measure()` `getLayoutAnchor()` `getBounds()` `scrollBy(delta)` `settleOffset()` | spring、lyrics-data |
+| 6 | `gesture.js` | ~200 | `dragState` `manualMode` `manualV` `manualSince` `manualSpring` `wheelTimer` | `attach(viewport, renderer)` `stepManual(dt, now)` `detach()` | renderer |
+| 7 | `ambient.js`<br>封面取色/配色 | ~170 | `ambientCanvas` `probeHistory`(只读) | `applyCover(img)` `resetPalette()` | ui（读 `--c1/--c2` 宿主元素） |
+| 8 | `ui.js`<br>播放器 UI | ~150 | `hasSong` `stale` `hasTertiary` `songKey` `lyricsKey` `lastLyricsJson` | `setConn(state, text)` `updateStatus()` `renderSong(d)` `updateCover(id)` `setTranslit(bool)` `showPair(bool)` | ambient |
+| 9 | `app.js`<br>初始化/接线 | ~90 | 生命周期标志 | `start()` | 全部 |
+| 10 | `diag.js`<br>`?diag=1` | ~370 | 诊断缓冲 | `install({clock, renderer, gesture})` → `null`/api | clock、renderer、gesture（只读） |
+
+> 行数为按现有代码职责估算；实际拆分以"逻辑原样搬移"为准，不做改写。
+
+### 2.3 拆分后必须保持的边界（对应 Split.md 第四节）
+
+| 约束 | 在拆分中的落地方式 |
+|---|---|
+| PlaybackClock 是唯一权威 | `renderer.frame(dt, now)` **只接收** `now`，不 import clock；`renderer` 内部禁止出现 `Date.now()` / `performance.now()`（除测量 DOM 用） |
+| 渲染层不得自建第二套时钟 | 同上；`spring` 只消费 `dt`，`dt` 由 `app` 从 `performance.now()` 差值算出并传入（已有逻辑） |
+| 不改 WS 协议 / HTTP / 配对 | `net.js` 只是把现有代码搬走，`connect()` 的 URL、消息分发、`verifyAuth()` 逻辑逐行保持 |
+| 保留逐字/翻译/音译数据 | `lyrics-data.normalize()` 输出结构与现有 `lines[]` 元素完全一致（含 `syls/parts/vx/w/g/long`） |
+| 不改 Seek/暂停/恢复/切歌语义 | `clock.onSnapshot/onPosition` 的三条分支（seek 重锚 / 暂停冻结 / 平滑校准）原样保留 |
+| 不改 ASP.NET 运行架构 | 服务端零改动（CSS/JS 仍内联在同一个 HTML 里） |
+| 无 Node 运行时依赖 | Node/esbuild 只在 `frontend/` 里，产物是纯静态 HTML |
+| 不做无关 UI 重构 | 每步"只搬不改"；行为差异一律视为缺陷 |
+
+---
+
+## 3. 构建方案
+
+### 3.1 三个候选
+
+| 方案 | 产物 | 请求数 | 需要的服务端改动 | 首屏影响 |
+|---|---|---|---|---|
+| **A. 拆分源码 → 构建内联回单文件**（推荐） | `wwwroot/index.html`（含内联 CSS/JS） | **1**（与现状相同） | **无** | **0**（体积略减） |
+| B. 拆分源码 → 一个 `app.js` + 一个 `app.css` | `index.html` + 2 个文件 | **3** | 新增 `/app.js` `/app.css` 路由、MIME、ETag、**keep-alive** | 见 §3.2 |
+| C. 不构建，直接 ES Modules（多文件） | `index.html` + N 个 `.mjs` | **N+1** | 同上 + 每个模块一条路由 | 明显变差 |
+
+### 3.2 为什么推荐 A（实测依据）
+
+当前 HTTP 层：
+
+```csharp
+// HttpProtocol.WriteAsync
+builder.Append("Content-Length: …");
+builder.Append("Connection: close\r\n");            // ← 每个请求一个 TCP 连接
+if (!hasCacheControl) builder.Append("Cache-Control: no-store\r\n");  // ← 不可缓存
+```
+
+**实测新连接开销**（真机诊断数据，`docs/reports/LyricCast_PlaybackClock_Investigation_Report.md` §12.5）：
+
+| 设备 | 新 TCP 连接的 RTT（p50） | 热连接 RTT |
+|---|---|---|
+| 手机 | 51 ms | 2–3 ms |
+| **Pad** | **285 ms** | 2–3 ms |
+| 本机 loopback | 3 ms | 1 ms |
+
+因此方案 B（3 个请求、无 keep-alive）：
+
+| 设备 | 现状（1 请求） | 方案 B（3 请求） | 增量 |
+|---|---|---|---|
+| 手机 | ~51 ms | ~153 ms | **+102 ms** |
+| Pad | ~285 ms | ~855 ms | **+570 ms** |
+| loopback | ~3 ms | ~9 ms | +6 ms（测不出来，容易误判） |
+
+而且 **`no-store` 使得"拆分后能靠浏览器缓存加速"这件事在当前并不成立**——实测两次连续加载，`transferSize` 都是 81 KB，HTML 完全不缓存。所以：
+
+> 在加 keep-alive 与 ETag 之前，拆文件**只有坏处**。
+
+方案 A 在构建期把 CSS/JS 重新内联回 HTML，产物形态与今天完全一致：**1 个请求、0 个外部资源**，因此首屏不受影响，同时源码获得完整模块化。等将来需要 HTTP 缓存（例如要拆出图片/字体/大体积资源）时，再按 §3.4 升级到 B。
+
+### 3.3 目录结构与构建流程
+
+```
+LyricCast.Server/
+  wwwroot/
+    index.html            ← 构建产物（生成，勿手改）
+    admin.html            ← 手工维护，不参与构建
+  frontend/               ← 新增：开发源码（提交到仓库）
+    index.template.html   ← 骨架 + {{STYLE}} / {{SCRIPT}} 占位
+    src/
+      app.js  clock.js  net.js  lyrics-data.js
+      renderer.js  spring.js  gesture.js  ambient.js  ui.js  diag.js
+    styles/
+      tokens.css  layout.css  lyrics.css  interlude.css  pairing.css  responsive.css
+    build.mjs             ← esbuild 打包 + 内联 + 写 wwwroot/index.html
+    package.json          ← devDependencies: { esbuild }
+```
+
+`frontend/build.mjs` 做的事（约 60 行）：
+
+1. `esbuild.build({ entryPoints: ['src/app.js'], bundle: true, format: 'iife', target: ['es2020'], minify: false, write: false })`
+   —— `minify: false` 让产物仍然可读、可 grep、可现场调试（体积代价约 ±5%，与现在的手写文件相当）。
+2. 用 `esbuild` 打包 CSS（`styles/*.css` 逐条 `@import` 或按序拼接）。
+3. 读 `index.template.html`，把 `{{STYLE}}` / `{{SCRIPT}}` 替换为产物，写 `wwwroot/index.html`。
+4. 头部写入 `<!-- generated by frontend/build.mjs from frontend/src — do not edit -->`。
+
+关键点：**产物里不含任何 `import`／网络请求**，仍然是可被 `Assembly.GetManifestResourceStream` 直接返回的单文件。
+
+### 3.4 将来若要方案 B（决策依据）
+
+必须**同时**具备：
+
+1. HTTP keep-alive（`HandleConnectionAsync` 循环读请求 + 空闲超时 + WebSocket 升级后退出循环）；
+2. 静态资源 `ETag` + `Cache-Control: no-cache`（走 304，而不是 `no-store`）；
+3. 文件名带内容哈希（`app.<hash>.js`）或查询串版本号，避免插件升级后新旧文件混用。
+
+这 3 条都做完，方案 B 的冷加载增量才会降到"1 次建连 + 2 次复用"，可以接受。**这一步不在本次范围内**，建议作为独立的"静态资源层"任务。
+
+---
+
+## 4. 性能基线与验收
+
+### 4.1 实测基线（当前版本，构建前）
+
+环境：headless Edge（`--headless=new`，390×844 @2x，DPR 2），页面由本地 UI 夹具 `ui-harness.mjs` 提供（内容与线上 HTML 完全同一份文件），loopback。采样 2 轮（第 2 轮是同一 profile 的重新加载，用于验证"热缓存"是否真的存在）。
+
+| 指标 | 冷加载（首轮） | 再次加载 |
+|---|---|---|
+| TTFB | 6 ms | 3 ms |
+| DOMContentLoaded | 16 ms | 13 ms |
+| load | 45 ms | 14 ms |
+| FCP | 76 ms | 68 ms |
+| LCP | 132 ms | 68 ms |
+| **首次歌词出现（`.line`）** | 95.6 ms | 30.7 ms |
+| **首次逐字高亮（`.line.k .syl`）** | 95.6 ms | 30.7 ms |
+| HTML 传输 | 81 KB（encoded 80.7 KB） | **81 KB** |
+| 请求数 | 3（HTML + `/api/state` + 1） | 3 |
+| DOM 行数 / 音节数 | 40 / 247 | 40 / 247 |
+
+> 再次加载的 transferSize 与冷加载相同 → `no-store` 生效，**没有热缓存收益**。
+> 两个"首次"时间相同，是因为夹具的 `hello` 帧同时带来了歌词与逐字数据。
+
+补充：真实宿主（58 行普通 LRC）此前测得 60 fps、`|diff|` p50 0.3 ms、模糊层 8、隐藏行 48，可作为**运行时**基线。
+
+### 4.2 验收阈值（每步迁移后都要跑）
+
+| 指标 | 通过条件 | 方法 |
+|---|---|---|
+| FCP / LCP | ≤ 基线 + **15 ms**（3 次取中位数） | `Tools/PlaybackClockDiagnostics/_perf` 流程（见下） |
+| 首次歌词显示 | ≤ 基线 + **15 ms** | 同上 |
+| 首次逐字高亮 | ≤ 基线 + **15 ms** | 同上（用夹具，全逐字） |
+| JS 请求数 | **≤ 1**（内联方案应为 0 个外部 JS） | `performance.getEntriesByType('resource')` |
+| 总传输大小 | ≤ 基线 + **10%** | 同上 |
+| 初始化耗时（首次歌词 − TTFB） | ≤ 基线 × **1.1** | 同上 |
+| 运行时帧率 | ≥ 58 fps | `cdp-ui-check.ps1` |
+| 运行时错误 | **0** | `cdp-ui-check.ps1`（错误钩子在文档加载前注入） |
+| 时钟偏差 | `|diff|` p50 ≤ 1 ms，p95 ≤ 6 ms | `cdp-diag-dump.ps1` |
+| 行索引倒退 | **0** | 同上 |
+| 视觉 | 竖屏 / 横屏 截图与基线一致（允许字体抗锯齿差异） | `cdp-ui-shot.ps1` |
+
+> 若真机（手机 / Pad）冷加载退化超过 **+100 ms**，视为不通过，必须先定位原因。
+> 内联方案的真机增量预期为 **0 ms**（请求数不变）。
+
+固化为脚本后的建议命令：
+
+```powershell
+# 基线 / 每次迁移后
+node Tools\PlaybackClockDiagnostics\ui-harness.mjs        # 另一个终端
+pwsh -File Tools\PlaybackClockDiagnostics\cdp-ui-check.ps1
+pwsh -File Tools\PlaybackClockDiagnostics\cdp-ui-shot.ps1 -Mode portrait  -Url "http://127.0.0.1:41999/?diag=1"
+pwsh -File Tools\PlaybackClockDiagnostics\cdp-ui-shot.ps1 -Mode landscape -Url "http://127.0.0.1:41999/?diag=1"
+```
+
+（本次基线用的 `_perf.ps1` 会并入 `cdp-ui-check.ps1`，成为 `-Perf` 选项。）
+
+---
+
+## 5. 分步实施计划
+
+原则：**每步只搬不改**；每步都能独立发版、独立回滚；每步结束都跑 §4.2 的验收。
+
+| 步 | 内容 | 产出 | 回归重点 | 回滚 |
+|---|---|---|---|---|
+| **S0** | 本文档（已完成） | — | — | — |
+| **S1** | 引入构建链，零逻辑改动：把现有 CSS/JS **整段原样**搬到 `frontend/styles/*`、`frontend/src/app.js`，加 `build.mjs` 与模板；构建产物与现状**逐行等价** | 可构建，产物仍是单文件 | 产物 diff 校验（去空白后逐行比对）+ 全套验收 | 删除 `frontend/`，`git checkout` 回 `wwwroot/index.html` |
+| **S2** | 抽出 `spring.js`（纯类，无 DOM/状态） | 最小模块 | 动画手感/截图 | 单文件内联回去 |
+| **S3** | 抽出 `clock.js`（含到达延迟补偿、trim、RTT 探测）；对外只暴露 `nowMs / onSnapshot / onPosition / setPlaying / trim` | 时钟成为显式模块 | `|diff|`、Seek/暂停/切歌、切歌后对齐 | 回退到 app.js 内联 |
+| **S4** | 抽出 `lyrics-data.js`（`normalize` + `tokenize`，纯函数） | 数据层 | 逐字几何、翻译/音译、长句换行 | 同上 |
+| **S5** | 抽出 `renderer.js`（layout / 层次 / 遮罩 / 间奏 / 词级 / frame） | 最大一块；`seekScroll` 改为 `requestSeekLayout()` 显式调用 | 截图、帧率、行索引单调、间奏点、词级动效 | 同上 |
+| **S6** | 抽出 `gesture.js`（拖动/惯性/橡皮筋/恢复跟随），改为通过 `renderer.scrollBy()` 改位移 | 手势独立 | 拖动/惯性/3s 回位、与自动布局不打架 | 同上 |
+| **S7** | 抽出 `ambient.js` + `ui.js` | 视觉与外壳 | 封面取色/配色、横屏、配对面板、音译开关 | 同上 |
+| **S8** | 抽出 `diag.js`（`?diag=1`），通过只读接口取数；未开诊断时零开销 | 诊断独立 | `?diag=1` 全流程、`ui()`/`summary()`/CSV | 同上 |
+| **S9** | CSS 拆分（tokens / layout / lyrics / interlude / pairing / responsive） | 样式模块化 | 竖屏/横屏截图、`prefers-reduced-motion` | 同上 |
+| **S10** | 性能对比 + 文档收尾（更新 `handoff.md`、本报告补 "实施结果" 一节） | — | 全部阈值 | — |
+
+每步的提交粒度：一个 commit；commit message 里附上该步的验收数字（FCP/LCP/首次歌词/请求数/帧率/`|diff|`）。
+
+---
+
+## 6. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 共享可变状态被两个模块各改一次 | 出现难复现的抖动/回弹 | §2.2 明确"谁拥有"；`gesture` 只能调 `renderer` 的 API，不直接写 `layoutAnchor/viewH` |
+| `seekScroll` 跨层标志位 | 拆分后语义丢失 | S5 改成 `renderer.requestSeekLayout()` 显式方法，并在 S1 阶段先加注释标注 |
+| 构建产物格式变化导致 diff 巨大 | 难以 review | S1 只做搬移，并用"去空白逐行比对"证明等价；之后每步 diff 只涉及被移动的代码 |
+| `minify: false` 产物体积 | 体积上升 | 目标是不超过基线 +10%；实测基线 81.8 KB，产物预计 80–85 KB（去掉了重复注释与缩进） |
+| esbuild 版本漂移 | 产物不一致 | `package.json` 锁定版本 + 提交 lockfile；`build.mjs` 打印版本 |
+| 有人直接改 `wwwroot/index.html` | 被下次构建覆盖 | 产物首行写 `generated` 注释；`handoff.md` 与 README 写明"改 `frontend/`" |
+| 诊断代码把主流程拖慢 | 首屏/帧率退化 | `diag.js` 只在 `?diag=1` 时注册；未开启时不创建任何监听器（现有行为要保持） |
+| 真机缓存旧页 | "改了没生效" | 本来就是 `no-store`，无此问题；若将来上 ETag 需同步版本号 |
+
+---
+
+## 7. 需要你确认的 3 个决策点
+
+1. **产物形态选 A 还是 B？**
+   - **A（推荐）**：构建后内联成单文件 —— 首屏零退化，服务端零改动。
+   - **B**：`app.js` + `app.css` 两个文件 —— 需要同时做 keep-alive + ETag，且真机首屏多 ~570ms（Pad）。
+   > 任务书里写的是"合并为一个主要 JS 文件和一个 CSS 文件"。按当前 HTTP 层实测，这会带来可测量的退化，所以我把 A 作为推荐，并说明了 B 的前置条件。
+
+2. **`frontend/` 放在哪？**
+   - 推荐 `LyricCast.Server/frontend/`（与产物同目录，构建脚本路径最短）。
+   - 备选：仓库根 `frontend/`（与多个工程平级）。
+
+3. **`wwwroot/index.html` 是否改为"构建产物、不再手改"？**
+   - 推荐是：`index.html` 由构建生成并提交（部署仍只依赖它，`dotnet publish` / `.blp` 流程不变）。
+   - 备选：`index.html` 不提交，改由 CI/本地脚本生成（会让"直接 clone 就能构建插件"变复杂）。
+
+---
+
+## 8. 附：本次分析用的方法与可复现性
+
+- 依赖统计：解析 `<script>` 内顶层声明（102 个）+ 标识符交叉引用，输出扇入/扇出（`deps.json`）。
+- 性能基线：CDP + `PerformanceObserver`（`paint` / `largest-contentful-paint`）+ `requestAnimationFrame` 轮询 `.line` / `.line.k .syl` 的出现时刻 + `PerformanceNavigationTiming` / `PerformanceResourceTiming`。
+- 页面内容与线上完全一致（夹具直接读取 `LyricCast.Server/wwwroot/index.html`）。
+
+> 本轮用的一次性脚本放在仓库外的临时目录（未入库）；确认方案后会把其中的性能采样逻辑并入
+> `Tools/PlaybackClockDiagnostics/cdp-ui-check.ps1 -Perf`，成为常规回归项。
