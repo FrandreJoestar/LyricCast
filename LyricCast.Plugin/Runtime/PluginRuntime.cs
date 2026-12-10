@@ -289,7 +289,7 @@ namespace LyricCast.Plugin.Runtime
                 service.CurrentSongInfo.PropertyChanged += songHandler;
 
                 var snapshot = _store.Attach(service);
-                _server?.Broadcast("state", snapshot);
+                _server?.Broadcast("state", snapshot.Project(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
                 Interlocked.Increment(ref _broadcasts);
 
                 _log($"[runtime] 订阅完成 subs={SubscriptionCount} song=\"{snapshot.Song?.Title ?? "<none>"}\" " +
@@ -373,12 +373,29 @@ namespace LyricCast.Plugin.Runtime
         {
             if (!IsRunning) return;
 
+            var property = e.PropertyName ?? "";
+
+            // 只处理会影响播放快照的属性。宿主 ScrobbledDuration 每秒变化一次，
+            // 若每次都 Rebuild() 会不断重置 PositionAtUnixMs，使 BroadcastPosition 的
+            // 插值失效（服务端位置退化成阶梯值，最终导致浏览器端歌词回弹）。
+            switch (property)
+            {
+                case nameof(IGsmtcService.CurrentSongInfo):
+                case nameof(IGsmtcService.CurrentLyricsData):
+                case nameof(IGsmtcService.CurrentIsPlaying):
+                case nameof(IGsmtcService.CurrentPosition):
+                case nameof(IGsmtcService.AlbumArtBytes):
+                    break;
+                default:
+                    return;
+            }
+
             try
             {
                 var before = _store.Current;
-                var after = _store.Rebuild(e.PropertyName ?? "");
+                var after = _store.Rebuild(property);
 
-                switch (e.PropertyName)
+                switch (property)
                 {
                     case nameof(IGsmtcService.CurrentSongInfo):
                         BroadcastPlayback(after);
@@ -403,7 +420,9 @@ namespace LyricCast.Plugin.Runtime
                         break;
 
                     case nameof(IGsmtcService.CurrentPosition):
-                        BroadcastPosition(after);
+                        // 真正的 Seek 会被 BroadcastProgress 识别为 playback（浏览器重建基准）；
+                        // 普通阶梯/漂移走 position 心跳做平滑校准。
+                        BroadcastProgress(after);
                         break;
 
                     case nameof(IGsmtcService.AlbumArtBytes):
@@ -462,7 +481,7 @@ namespace LyricCast.Plugin.Runtime
                 // 播放中每秒推送；暂停时降低频率（每 5 秒）
                 if (!snapshot.IsPlaying && tick % 5 != 0) return;
 
-                BroadcastPosition(snapshot);
+                BroadcastProgress(snapshot);
             }
             catch (Exception ex)
             {
@@ -472,6 +491,10 @@ namespace LyricCast.Plugin.Runtime
 
         private void BroadcastPlayback(PlaybackSnapshot snapshot)
         {
+            // 锚点发生变化（切歌/播放/暂停/Seek）：下一次进度广播重新开始比较
+            _lastProgressPositionMs = double.NaN;
+            _lastProgressAtUnixMs = 0;
+
             _server?.Broadcast("playback", new
             {
                 song = snapshot.Song,
@@ -505,18 +528,48 @@ namespace LyricCast.Plugin.Runtime
             Interlocked.Increment(ref _broadcasts);
         }
 
-        private void BroadcastPosition(PlaybackSnapshot snapshot)
+        private const double SeekBroadcastThresholdMs = 1500;
+
+        private double _lastProgressPositionMs = double.NaN;
+        private long _lastProgressAtUnixMs;
+
+        /// <summary>
+        /// 进度广播（position 心跳）：位置相对上一条进度若发生超出流逝时间的跳变，
+        /// 说明发生了 Seek，改用 playback 消息让浏览器显式重建基准；否则走平滑校准。
+        /// </summary>
+        private void BroadcastProgress(PlaybackSnapshot snapshot)
         {
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var positionMs = snapshot.PositionMs;
             if (snapshot.IsPlaying)
             {
-                positionMs += (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - snapshot.PositionAtUnixMs);
+                positionMs += nowMs - snapshot.PositionAtUnixMs;
+            }
+
+            positionMs = Math.Max(0, positionMs);
+
+            var isSeek = false;
+            if (!double.IsNaN(_lastProgressPositionMs))
+            {
+                var elapsed = Math.Max(0, nowMs - _lastProgressAtUnixMs);
+                var expected = snapshot.IsPlaying ? elapsed : 0;
+                var drift = (positionMs - _lastProgressPositionMs) - expected;
+                isSeek = Math.Abs(drift) > SeekBroadcastThresholdMs;
+            }
+
+            _lastProgressPositionMs = positionMs;
+            _lastProgressAtUnixMs = nowMs;
+
+            if (isSeek)
+            {
+                BroadcastPlayback(snapshot);
+                return;
             }
 
             _server?.Broadcast("position", new
             {
-                positionMs = Math.Max(0, positionMs),
-                atUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                positionMs,
+                atUnixMs = nowMs,
                 isPlaying = snapshot.IsPlaying,
                 durationMs = snapshot.DurationMs
             });

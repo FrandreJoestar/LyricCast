@@ -76,6 +76,26 @@ namespace LyricCast.Server
             Song: null,
             Lyrics: new LyricsDto(LyricState.None, null, false, Array.Empty<LyricLineDto>()),
             Cover: CoverDto.Empty);
+
+        /// <summary>
+        /// 把快照的播放位置投射到 <paramref name="nowUnixMs"/> 时刻。
+        ///
+        /// 快照只在宿主事件发生时重建，可能已过期数秒；
+        /// hello / state / GET /api/state 必须发送“此刻”的位置，
+        /// 否则客户端会把陈旧位置当作当前位置（表现为连接/重连后歌词突然跳一段）。
+        /// </summary>
+        public PlaybackSnapshot Project(long nowUnixMs)
+        {
+            if (!IsPlaying) return this;
+
+            var delta = nowUnixMs - PositionAtUnixMs;
+            if (delta <= 0) return this;
+
+            var position = PositionMs + delta;
+            if (DurationMs > 0 && position > DurationMs) position = DurationMs;
+
+            return this with { PositionMs = position, PositionAtUnixMs = nowUnixMs };
+        }
     }
 
     /// <summary>封面字节（供 /api/cover 直接输出）。</summary>

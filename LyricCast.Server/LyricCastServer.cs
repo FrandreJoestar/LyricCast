@@ -495,7 +495,9 @@ namespace LyricCast.Server
                 return;
             }
 
-            var json = JsonSerializer.Serialize(_source.Current, JsonOptions);
+            // 快照可能已过期数秒：投射到此刻，避免客户端把陈旧位置当作当前位置
+            var snapshot = _source.Current.Project(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var json = JsonSerializer.Serialize(snapshot, JsonOptions);
             await HttpProtocol.WriteJsonAsync(stream, 200, json, CorsHeaders(head), token).ConfigureAwait(false);
         }
 
@@ -644,12 +646,13 @@ namespace LyricCast.Server
             try
             {
                 // 初始帧：完整快照
+                var helloAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var hello = JsonSerializer.SerializeToUtf8Bytes(new
                 {
                     type = "hello",
                     seq = Interlocked.Increment(ref _messageSeq),
-                    at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    data = _source.Current
+                    at = helloAt,
+                    data = _source.Current.Project(helloAt)
                 }, JsonOptions);
 
                 if (!session.TrySend(hello))

@@ -27,6 +27,13 @@ namespace LyricCast.Plugin.Runtime
         private string? _coverId;
         private string? _coverContentType;
 
+        /// <summary>最近一次被采纳的宿主位置值；用于识别“重复上报同一个冻结值”。</summary>
+        private double _hostPositionMs = double.NaN;
+        private string _positionSongKey = "";
+
+        /// <summary>超过该幅度的位置变化视为 Seek（其余按插值漂移处理）。</summary>
+        private const double SeekBandMs = 1500;
+
         private long _version;
 
         public SnapshotStore(Action<string> log)
@@ -77,8 +84,10 @@ namespace LyricCast.Plugin.Runtime
                 var cover = UpdateCover(service);
 
                 var isPlaying = song != null && service.CurrentIsPlaying;
-                var positionMs = Math.Max(0, service.CurrentPosition.TotalMilliseconds);
+                var hostPositionMs = Math.Max(0, service.CurrentPosition.TotalMilliseconds);
                 var durationMs = song?.DurationMs ?? 0;
+
+                var (positionMs, positionAtUnixMs) = ResolvePosition(songKey, hostPositionMs, isPlaying, now);
 
                 _version++;
 
@@ -89,13 +98,60 @@ namespace LyricCast.Plugin.Runtime
                     Playback: song == null ? PlaybackState.Idle : (isPlaying ? PlaybackState.Playing : PlaybackState.Paused),
                     IsPlaying: isPlaying,
                     PositionMs: positionMs,
-                    PositionAtUnixMs: now,
+                    PositionAtUnixMs: positionAtUnixMs,
                     DurationMs: durationMs,
                     Song: song,
                     Lyrics: lyrics,
                     Cover: cover);
                 return _current;
             }
+        }
+
+        /// <summary>
+        /// 决定本次快照的位置锚点。
+        ///
+        /// 宿主 <c>CurrentPosition</c> 会周期性重复上报同一个值（冻结数秒后再一次跳变）。
+        /// 若每次都把锚点重置到这个原始值，插值会被反复打回冻结起点，
+        /// 导致服务端广播的位置持续落后真实播放，随后又突然大跳。
+        /// 因此：只有切歌、或与插值预测偏差超过 <see cref="SeekBandMs"/> 的真 Seek 才重新锚定，
+        /// 其余情况沿用上一条锚点继续插值，保证服务端位置连续且不倒退。
+        /// </summary>
+        private (double PositionMs, long PositionAtUnixMs) ResolvePosition(string songKey, double hostPositionMs,
+            bool isPlaying, long now)
+        {
+            var previous = _current;
+
+            if (!string.Equals(songKey, _positionSongKey, StringComparison.Ordinal) || !previous.Ready)
+            {
+                _positionSongKey = songKey;
+                _hostPositionMs = hostPositionMs;
+                return (hostPositionMs, now);
+            }
+
+            // 上一条锚点继续插值时，此刻应有的位置
+            var predicted = previous.PositionMs + (previous.IsPlaying ? Math.Max(0, now - previous.PositionAtUnixMs) : 0);
+
+            if (double.IsNaN(_hostPositionMs) || Math.Abs(hostPositionMs - predicted) >= SeekBandMs)
+            {
+                // 真 Seek（或从未采样过）：以宿主为准重建基准
+                _hostPositionMs = hostPositionMs;
+                return (hostPositionMs, now);
+            }
+
+            if (hostPositionMs > _hostPositionMs + 1.0)
+            {
+                _hostPositionMs = hostPositionMs;
+            }
+
+            // 宿主未前进（重复上报/小幅抖动）：保持插值连续，不倒退、不冻结
+            var carried = Math.Max(0, predicted);
+            if (!isPlaying && !previous.IsPlaying)
+            {
+                // 暂停期间不推进
+                carried = Math.Max(0, previous.PositionMs);
+            }
+
+            return (carried, now);
         }
 
         public CoverPayload? GetCover()
