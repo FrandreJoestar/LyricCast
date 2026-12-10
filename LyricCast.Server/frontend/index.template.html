@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080C">
+<title>LyricCast</title>
+<style>
+/*{{STYLE}}*/
+</style>
+</head>
+<body data-conn="connecting">
+<div class="haze"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<div class="app">
+  <header class="top">
+    <div class="disc" id="disc"><img id="cover" alt=""></div>
+    <div class="ident">
+      <div class="title" id="title">等待播放</div>
+      <div class="meta" id="meta"></div>
+    </div>
+    <button class="pill" id="translitBtn" aria-pressed="false" title="显示/隐藏音译">音译</button>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="viewport hidden" id="viewport">
+      <div class="track" id="track"></div>
+    </div>
+    <div class="empty" id="empty">正在连接</div>
+  </main>
+
+  <footer class="footer">
+    <span class="signal" aria-hidden="true"></span>
+    <span id="status" role="status" aria-live="polite">连接中…</span>
+  </footer>
+</div>
+
+<div class="pair hidden" id="pairPanel">
+  <div class="card">
+    <div class="eyebrow">LyricCast · 局域网配对</div>
+    <h2>连接到这台电脑</h2>
+    <p>在电脑上打开 LyricCast 配对页面（BetterLyrics 插件设置里的「打开配对页面」），输入页面显示的 8 位配对码。</p>
+    <div class="code-row">
+      <input id="code" inputmode="text" maxlength="9" placeholder="ABCD-EFGH" autocomplete="one-time-code" aria-label="8 位配对码">
+      <button class="btn" id="pair">配对</button>
+    </div>
+    <div class="token-row">
+      <input id="deviceName" placeholder="这台设备的名称（例如：我的手机）" maxlength="48" autocomplete="off" aria-label="设备名称">
+    </div>
+    <p class="small">配对码 3 分钟内有效、只能使用一次。配对成功后这台设备会被记住，之后无需再次输入。</p>
+  </div>
+</div>
+
+<script>
+/*{{SCRIPT}}*/
+</script>
+</body>
+</html>

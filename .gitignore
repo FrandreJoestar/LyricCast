@@ -27,3 +27,6 @@
 **/config/config.json
 **/devices/devices.json
 **/devices/devices.corrupt-*.json
+
+# 前端构建（Node 仅用于开发/构建，不作为运行时依赖）
+/LyricCast.Server/frontend/node_modules/

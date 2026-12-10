@@ -1,4 +1,4 @@
-param([int]$Port=9374)
+param([int]$Port=9374,[string]$Url='http://127.0.0.1:41234/?diag=1')
 $edge="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 $ud=Join-Path $env:TEMP ("lc-fps-"+[guid]::NewGuid().ToString('N'))
 $p=Start-Process -FilePath $edge -PassThru -ArgumentList @("--headless=new","--disable-gpu","--mute-audio","--user-data-dir=$ud","--window-size=390,844","--remote-debugging-port=$Port","about:blank")
@@ -13,8 +13,10 @@ try{
    $j=$sb.ToString()|ConvertFrom-Json; if($j.id -eq $id){return $j} } }
  [void](Rpc 1 'Page.enable' @{})
  [void](Rpc 2 'Emulation.setDeviceMetricsOverride' @{width=390;height=844;deviceScaleFactor=2;mobile=$true})
- [void](Rpc 3 'Page.navigate' @{url="http://127.0.0.1:41234/"})
+ $base = $Url -replace '[?].*$',''
+ [void](Rpc 3 'Page.navigate' @{url=$base})
  Start-Sleep -Seconds 4
+ if ($true) { } # 夹具无需配对；下面这段在真实宿主上才会生效
  $pair=@'
 (async()=>{const h={'X-LyricCast-Admin':'1'};let r=await fetch('/api/state',{cache:'no-store'});
 if(r.status===401){const pr=await fetch('/api/admin/pairing/regenerate',{method:'POST',headers:h,cache:'no-store'});const p=await pr.json();
@@ -31,7 +33,7 @@ return 1;})()
 })()
 '@
  [void](Rpc 4 'Page.addScriptToEvaluateOnNewDocument' @{ source = $errHook })
- [void](Rpc 5 'Page.navigate' @{url="http://127.0.0.1:41234/"})
+ [void](Rpc 5 'Page.navigate' @{url=$Url})
  Start-Sleep -Seconds 6
  $fps=@'
 new Promise(async (res) => {

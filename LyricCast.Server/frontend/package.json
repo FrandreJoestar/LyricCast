@@ -1,0 +1,13 @@
+{
+  "name": "lyriccast-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "LyricCast 播放页源码（构建产物为 ../wwwroot/index.html）",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

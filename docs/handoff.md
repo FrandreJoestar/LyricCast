@@ -200,6 +200,27 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 
 ---
 
+## 4.8 前端模块化 S1（2026-12-10）
+
+`LyricCast.Server/wwwroot/index.html` 改为**构建产物**，源码在 `LyricCast.Server/frontend/`：
+
+```powershell
+cd LyricCast.Server\frontend
+npm ci            # 只有 esbuild 一个 devDependency
+npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
+```
+
+- 产物仍是**一个 HTML、零外部资源**（服务端零改动、DLL 仍内嵌单个 `index.html`）。
+- 选内联而非 `app.js`+`app.css`：服务器每请求一个 TCP 连接且 `no-store`，
+  实测新连接 RTT 手机 51ms / Pad 285ms，拆 3 个请求会让 Pad 冷加载 +570ms。
+- 实测 A/B：传输 78.8 → 70.8 KB（−10%），请求数不变 2；FCP 48→52ms、LCP 68→68ms、
+  首次歌词 27.4→30.2ms（均在 +15ms 阈值内）；帧间隔 p50/p95/mean 完全一致。
+- 注意：esbuild 会丢弃普通注释，注释只在 `frontend/src` 维护；**不要手改 `wwwroot/index.html`**。
+- 后续 S2–S10（抽 spring / clock / renderer / gesture / ambient+ui / diag / CSS）见
+  `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
+
+---
+
 ## 5. 已验证（可复述）
 
 - `Tools/PairingProbe`：52/52 PASS（P1–P9、D1–D9、A1–A8、W1–W8；含 6 并发只成功 1 个、损坏文件保留、管理限速、过期设备重启后仍无效）
