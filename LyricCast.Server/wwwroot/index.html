@@ -957,6 +957,7 @@
     : false;
 
   let layoutAnchor = -1;
+  let styleLine = -999;          // 上一次应用层次/填充的行
   let layoutReady = false;
   let manual = false;                 // 用户接管滚动（暂停自动跟随）
   let manualOffset = 0;               // 叠加在每行 transform 上的位移
@@ -1086,6 +1087,7 @@
     lines.forEach(clearLine);
     lines = [];
     activeIndex = -1;
+    styleLine = -999;
     layoutAnchor = -1;
     layoutReady = false;
     track.innerHTML = '';
@@ -1215,7 +1217,8 @@
 
     // 先测量再落位，避免首帧重叠闪烁
     measureLines();
-    const a = Math.max(0, lastStarted(nowMs() + LOOKAHEAD_MS));
+    const a = Math.max(0, lastStarted(nowMs()));
+    styleLine = -1;
     applyTiers(a);
     applyLayout(a, 'instant');
     settleUpTo(a);
@@ -1666,6 +1669,7 @@
 
   function resetView() {
     activeIndex = -1;
+    styleLine = -999;
     for (const l of lines) { l.front = NaN; l.fillAll = null; }
     seekScroll = true;
   }
@@ -1685,8 +1689,11 @@
     stepManual(dt, tNow);
 
     const now = nowMs();
-    const posLine = lastStarted(now + LOOKAHEAD_MS);
-    const anchor = posLine >= 0 ? posLine : 0;
+    // 滚动可以略微提前（让长距离位移在换行前铺开），但
+    // 高亮 / 层次 / 逐字填充必须严格按当前时间，否则每次换行都会提前 LOOKAHEAD_MS。
+    const scrollLine = lastStarted(now + LOOKAHEAD_MS);
+    const posLine = lastStarted(now);
+    const anchor = scrollLine >= 0 ? scrollLine : 0;
     const gap = posLine >= 0 && lines[posLine].end !== null && now >= lines[posLine].end;
     const idx = gap ? -1 : posLine;
 
@@ -1695,13 +1702,22 @@
       seekScroll = false;
     } else if (anchor !== layoutAnchor) {
       const far = layoutAnchor < 0 || Math.abs(anchor - layoutAnchor) > 2;
-      applyLayout(anchor, (seekScroll || far) ? 'seek' : 'tick');
-      applyTiers(anchor);
-      settleUpTo(anchor);
+      const seek = seekScroll || far;
+      applyLayout(anchor, seek ? 'seek' : 'tick');
+      if (seek) styleLine = -999;      // 跳转/跨行太远：层次与填充整屏重算
       seekScroll = false;
     } else if (seekScroll) {
       applyLayout(anchor, 'instant');
+      styleLine = -999;
       seekScroll = false;
+    }
+
+    // 层次与「已播完」状态只由真实位置驱动（与滚动解耦）；
+    // 空档期间当前行已经唱完，要把它补成整行点亮。
+    if (posLine !== styleLine) {
+      styleLine = posLine;
+      applyTiers(posLine >= 0 ? posLine : 0);
+      settleUpTo(gap ? posLine + 1 : posLine);
     }
 
     if (idx !== activeIndex) {
