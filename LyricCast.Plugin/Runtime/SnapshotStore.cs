@@ -37,6 +37,12 @@ namespace LyricCast.Plugin.Runtime
         /// <summary>超过该幅度的位置变化视为 Seek（其余按插值漂移处理）。</summary>
         private const double SeekBandMs = 1500;
 
+        /// <summary>
+        /// 播放位置补偿（毫秒，正值 = 歌词提前）。用于抵消播放器 SMTC 上报位置的滞后
+        /// （网易云实测固定偏晚）。每次 Rebuild 实时读取，改设置后无需重启插件。
+        /// </summary>
+        public Func<int>? PositionOffsetProvider { get; set; }
+
         private long _version;
 
         public SnapshotStore(Action<string> log)
@@ -91,6 +97,12 @@ namespace LyricCast.Plugin.Runtime
                 var durationMs = song?.DurationMs ?? 0;
 
                 var (positionMs, positionAtUnixMs) = ResolvePosition(songKey, hostPositionMs, isPlaying, now);
+
+                var offsetMs = PositionOffsetProvider?.Invoke() ?? 0;
+                if (offsetMs != 0)
+                {
+                    positionMs = Math.Max(0, positionMs + offsetMs);
+                }
 
                 _version++;
 

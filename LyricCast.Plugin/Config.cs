@@ -66,6 +66,28 @@ namespace LyricCast.Plugin
             set => Set(value is >= MinWebSocketClients and <= MaxWebSocketClientsLimit ? value : 8);
         }
 
+        /// <summary>
+        /// 播放位置补偿（毫秒）。正值 = 歌词提前。
+        ///
+        /// 某些播放器（实测网易云）的 SMTC 上报位置比实际出声略慢，
+        /// 表现为「歌词固定晚一点」，且无法从客户端探测（闭环会把偏差压成 0）。
+        /// 这里给一个全局偏移，一次校准、所有设备受益；客户端的 trim 仍可在此基础上微调。
+        /// </summary>
+        public const int MinPositionOffsetMs = -2000;
+        public const int MaxPositionOffsetMs = 2000;
+
+        [Display(Name = "歌词偏移（毫秒）",
+            Description = "正值 = 歌词提前，负值 = 延后，范围 -2000–2000。用于抵消播放器上报位置的滞后（例如网易云）。修改后立即生效。")]
+        public int PositionOffsetMs
+        {
+            get
+            {
+                var value = ReadSetting("PositionOffsetMs", 0);
+                return value is >= MinPositionOffsetMs and <= MaxPositionOffsetMs ? value : 0;
+            }
+            set => Set(value is >= MinPositionOffsetMs and <= MaxPositionOffsetMs ? value : 0);
+        }
+
         private T ReadSetting<T>(string key, T fallback)
         {
             try

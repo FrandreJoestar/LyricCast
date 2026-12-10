@@ -169,6 +169,9 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 - 词级动效：唱到的词上浮 0.05em；音节 ≥620 ms 时做 swell
 - 新增本地 UI 夹具 `Tools/PlaybackClockDiagnostics/ui-harness.mjs`（假 WS 服务，全逐字 + 长间奏），
   配合 `cdp-ui-shot.ps1 -Url ...` 可在不依赖宿主的情况下验证渲染层
+- 修 `LOOKAHEAD_MS` 误用于当前行（每次换行提前 80ms）与空档中行尾停半亮
+- 新增插件设置 **`PositionOffsetMs`**（−2000…2000，正值=提前，立即生效）：抵消播放器 SMTC
+  上报滞后（网易云实测固定偏晚）。服务端统一应用，所有设备共享；客户端 `trimMs` 仍可叠加微调
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 

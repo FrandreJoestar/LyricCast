@@ -53,6 +53,8 @@ namespace LyricCast.Plugin
                 ["Settings.EnableCors.Desc"] = "Off by default. Only enable when calling the API from another web page.",
                 ["Settings.MaxWebSocketClients.Label"] = "Max WebSocket clients",
                 ["Settings.MaxWebSocketClients.Desc"] = "New connections beyond this limit are rejected with 503. Range 1–32.",
+                ["Settings.PositionOffsetMs.Label"] = "Lyric offset (ms)",
+                ["Settings.PositionOffsetMs.Desc"] = "Positive = lyrics earlier, negative = later, range -2000 to 2000. Compensates players that report a lagging position (e.g. NetEase Cloud Music). Takes effect immediately.",
                 ["Settings.Pairing.Label"] = "Device pairing",
                 ["Settings.Pairing.Desc"] = "Open the pairing page on this PC to view the current code and manage paired devices.",
                 ["Settings.Pairing.Button"] = "Open pairing page",
@@ -85,6 +87,11 @@ namespace LyricCast.Plugin
                 [nameof(Config.MaxWebSocketClients)] = SettingBuilder.Number(
                     type.GetProperty(nameof(Config.MaxWebSocketClients))!, loc, Config.MaxWebSocketClients,
                     Config.MinWebSocketClients, Config.MaxWebSocketClientsLimit, 1),
+
+                // 歌词偏移：抵消播放器 SMTC 上报位置的滞后（网易云实测约 100~500ms）
+                [nameof(Config.PositionOffsetMs)] = SettingBuilder.Number(
+                    type.GetProperty(nameof(Config.PositionOffsetMs))!, loc, Config.PositionOffsetMs,
+                    Config.MinPositionOffsetMs, Config.MaxPositionOffsetMs, 10),
 
                 // 配对管理页入口：设置页无法动态刷新，所以这里只放静态说明 + Action。
                 ["OpenPairingPage"] = new ActionSettingDef
