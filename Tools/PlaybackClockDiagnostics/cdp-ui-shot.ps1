@@ -1,4 +1,4 @@
-param([int]$Port=9370,[string]$Mode='portrait',[string]$Out='E:\GitRepo\amll-research\shot.png',[int]$Wait=6)
+param([int]$Port=9370,[string]$Mode='portrait',[string]$Out='shot.png',[int]$Wait=6,[string]$Url='http://127.0.0.1:41234/?diag=1')
 $edge="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 $ud=Join-Path $env:TEMP ("lc-shot-"+[guid]::NewGuid().ToString('N'))
 $w=390;$h=844
@@ -15,7 +15,8 @@ try{
    $j=$sb.ToString()|ConvertFrom-Json; if($j.id -eq $id){return $j} } }
  [void](Rpc 1 'Page.enable' @{})
  [void](Rpc 2 'Emulation.setDeviceMetricsOverride' @{width=$w;height=$h;deviceScaleFactor=2;mobile=($Mode -eq 'portrait')})
- [void](Rpc 3 'Page.navigate' @{url="http://127.0.0.1:41234/"})
+ $base = $Url -replace '[?].*$',''
+ [void](Rpc 3 'Page.navigate' @{url=$base})
  Start-Sleep -Seconds 4
  $pair=@'
 (async()=>{const h={'X-LyricCast-Admin':'1'};let r=await fetch('/api/state',{cache:'no-store'});
@@ -24,7 +25,7 @@ await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json
 return 1;})()
 '@
  [void](Rpc 4 'Runtime.evaluate' @{expression=$pair;awaitPromise=$true;returnByValue=$true})
- [void](Rpc 5 'Page.navigate' @{url="http://127.0.0.1:41234/"})
+ [void](Rpc 5 'Page.navigate' @{url=$Url})
  Start-Sleep -Seconds $Wait
  $sh=Rpc 6 'Page.captureScreenshot' @{format='png';fromSurface=$true}
  if($sh.result.data){[IO.File]::WriteAllBytes($Out,[Convert]::FromBase64String($sh.result.data)); "SHOT: $Out ($((Get-Item $Out).Length) bytes)"} else {"SHOT FAILED"}

@@ -164,6 +164,11 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 - 背景：封面 → 12×12 采样 → 两个主色写入 `.haze` 的 `--c1/--c2`，26 s 慢速漂移（纯 canvas 2D）
 - 配色：由封面主色派生 `--warm/--hot/--dim/--ash/--muted`（黑白封面回落默认暖橙）
 - 封面改为圆角矩形（不再是唱片）；移除当前行左侧竖线
+- 手势滚动：拖动（1:1 + 橡皮筋）/ 惯性 / 3 s 后恢复自动跟随
+- 间奏点：空档 ≥3.5 s 时在后一行上方显示三颗呼吸点，相位由绝对时间推导（Seek 自动重开）
+- 词级动效：唱到的词上浮 0.05em；音节 ≥620 ms 时做 swell
+- 新增本地 UI 夹具 `Tools/PlaybackClockDiagnostics/ui-harness.mjs`（假 WS 服务，全逐字 + 长间奏），
+  配合 `cdp-ui-shot.ps1 -Url ...` 可在不依赖宿主的情况下验证渲染层
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 

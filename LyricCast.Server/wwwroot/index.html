@@ -118,6 +118,8 @@
 
   .viewport{
     position:absolute; inset:0; overflow:hidden;
+    touch-action:none;                 /* 手势滚动由脚本接管 */
+    -webkit-user-select:none; user-select:none;
     -webkit-mask-image:linear-gradient(180deg, transparent 0, #000 11%, #000 86%, transparent 100%);
     mask-image:linear-gradient(180deg, transparent 0, #000 11%, #000 86%, transparent 100%);
   }
@@ -128,6 +130,21 @@
     position:relative; left:0; right:0; top:0;
     padding:0 24px;
   }
+
+  .viewport.dragging{cursor:grabbing}
+
+  /* 间奏点：三颗呼吸点，放在「有长空档的那一行」上方 */
+  .interlude{
+    display:flex; gap:7px; align-items:center;
+    padding:.55em 0 .7em; height:.9em;
+  }
+  .interlude i{
+    width:.32em; height:.32em; border-radius:50%;
+    background:var(--hot); opacity:.18;
+    transform:scale(.8); transform-origin:50% 50%;
+    transition:none;
+  }
+  .interlude.on i{background:var(--warm)}
 
   .line{
     position:relative; margin:0;
@@ -151,6 +168,7 @@
      p <= -g 时整段完全 dim；p 落在 [-g, 0] 时只有紧邻前沿的那个音节带一小段过渡。 */
   .line.k .syl{
     display:inline-block; white-space:pre; color:transparent;
+    transform-origin:50% 100%; will-change:transform;
     background-image:linear-gradient(90deg,
       var(--warm) 0 var(--p, 0px),
       var(--hot) var(--p, 0px),
@@ -267,6 +285,7 @@
     .haze::after{animation:none}
     .empty::before,body[data-conn="connecting"] .signal{animation:none}
     .line,.line-primary{transition:none}
+    .line.k .syl{transform:none !important}
   }
 </style>
 </head>
@@ -924,12 +943,31 @@
   const SPRING_TICK = { stiffness: 170, damping: 26, mass: 1 };
   const SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
 
+  // ---- 手势滚动 ----
+  const RESUME_MS = 3000;        // 停止操作多久后恢复自动跟随
+  const RUBBER = 0.55;           // 越界阻尼系数
+  const DECEL_PER_MS = 0.998;    // 惯性衰减（每毫秒）
+  const DRAG_THRESHOLD = 6;      // 超过多少像素才算拖动（区分点击）
+
+  // ---- 间奏点 ----
+  const INTERLUDE_MIN_MS = 3500; // 空档超过这个长度才显示间奏点
+
   const reduceMotion = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false;
 
   let layoutAnchor = -1;
   let layoutReady = false;
+  let manual = false;                 // 用户接管滚动（暂停自动跟随）
+  let manualOffset = 0;               // 叠加在每行 transform 上的位移
+  let manualMode = 'idle';            // idle | drag | inertia | spring
+  let manualV = 0;                    // 惯性速度（px/s）
+  let manualSince = 0;                // 最后一次交互时间
+  let manualBounds = { min: 0, max: 0 };
+  let manualSpring = null;   // 在 class Spring 之后初始化
+  let dragState = null;
+  let wheelTimer = 0;
+  let manualReturning = false;
   let gapPx = 24;
   let viewH = 0;
   let lastFrameAt = 0;
@@ -1040,6 +1078,8 @@
     }
   }
 
+  manualSpring = new Spring(SPRING_SOFT);
+
   // ---------------------------------------------------------------- 歌词渲染
 
   function showEmpty(text) {
@@ -1129,11 +1169,32 @@
         hasTertiary = true;
       }
 
+      // 长空档 → 在本行上方插入间奏点（三点呼吸）
+      const startMs = Number(l.startMs) || 0;
+      const prevLine = next[next.length - 1];
+      const prevEnd = prevLine
+        ? (prevLine.end === null ? prevLine.start : prevLine.end)
+        : 0;
+      let gapInfo = null;
+
+      if (startMs - prevEnd >= INTERLUDE_MIN_MS) {
+        const dotsEl = document.createElement('div');
+        dotsEl.className = 'interlude';
+        const dots = [];
+        for (let k = 0; k < 3; k++) {
+          const dot = document.createElement('i');
+          dotsEl.appendChild(dot);
+          dots.push(dot);
+        }
+        node.insertBefore(dotsEl, node.firstChild);
+        gapInfo = { start: prevEnd, end: startMs, el: dotsEl, dots, lastP: [null, null, null] };
+      }
+
       frag.appendChild(node);
       next.push({
-        start: Number(l.startMs) || 0,
+        start: startMs,
         end: (l.endMs === null || l.endMs === undefined) ? null : Number(l.endMs),
-        node, primary, syls,
+        node, primary, syls, gap: gapInfo,
         h: 0, natural: 0, total: 0, fade: 12,
         front: NaN, fillAll: null,
         o: null, b: null, scale: 1, lastDy: null,
@@ -1229,6 +1290,8 @@
           syl.w = off;
           syl.vx = vx;
           syl.g = fade;
+          const endMs = (syl.end === null || Number.isNaN(syl.end)) ? syl.start : syl.end;
+          syl.long = (endMs - syl.start) >= 620;   // 长音：给一点 swell
           const g = fade.toFixed(1) + 'px';
           for (const part of syl.parts) part.el.style.setProperty('--g', g);
           vx += off;
@@ -1265,6 +1328,13 @@
     const ys = computeTargets(anchor);
     const params = mode === 'tick' ? SPRING_TICK : mode === 'seek' ? SPRING_SOFT : null;
 
+    // 手动滚动的可用范围：第一条的底边 / 最后一条的顶边，都在焦点线上
+    const focusY = viewH * ALIGN_RATIO;
+    manualBounds = {
+      max: focusY - ys[0] - lines[0].h,
+      min: focusY - ys[lines.length - 1]
+    };
+
     let delay = 0;
     let stepDelay = STAGGER;
 
@@ -1294,6 +1364,177 @@
     }
 
     stepSprings(0);
+  }
+
+  // ---------------------------------------------------------------- 手势滚动
+
+  /** 越界阻尼：拖出边界后越拉越紧，松手回弹 */
+  function rubberBand(v) {
+    const { min, max } = manualBounds;
+    const d = viewH || 600;
+    const band = x => (1 - 1 / ((x * RUBBER) / d + 1)) * d;
+    if (v > max) return max + band(v - max);
+    if (v < min) return min - band(min - v);
+    return v;
+  }
+
+  const clampManual = v =>
+    Math.min(manualBounds.max, Math.max(manualBounds.min, v));
+
+  /** 只刷新焦点附近若干行的位移，避免拖动时每帧写 58 个 transform */
+  function dirtyNear(range) {
+    const a = layoutAnchor < 0 ? 0 : layoutAnchor;
+    const lo = Math.max(0, a - range);
+    const hi = Math.min(lines.length - 1, a + range);
+    for (let i = lo; i <= hi; i++) lines[i].needsWrite = true;
+    // 焦点之外的行（不可见）等拖动结束再统一落位
+    for (let i = 0; i < lines.length; i++) if (i < lo || i > hi) lines[i].needsWrite = true;
+  }
+
+  function enterManual() {
+    manualSince = performance.now();
+    if (!manual) {
+      manual = true;
+      viewport.classList.add('manual');
+    }
+  }
+
+  function springManualTo(target) {
+    manualMode = 'spring';
+    manualSpring.jump(manualOffset);
+    manualSpring.setTarget(target, 0);
+  }
+
+  /** 松手：越界 → 回弹；有速度 → 惯性；否则静止 */
+  function releaseManual(v) {
+    const clamped = clampManual(manualOffset);
+    if (Math.abs(clamped - manualOffset) > 0.5) {
+      springManualTo(clamped);
+    } else if (Math.abs(v) > 60) {
+      manualMode = 'inertia';
+      manualV = v;
+    } else {
+      manualMode = 'idle';
+      manualV = 0;
+    }
+    manualSince = performance.now();
+  }
+
+  function stepManual(dt, tNow) {
+    if (!manual) return;
+
+    if (manualMode === 'inertia') {
+      manualOffset += manualV * dt;
+      manualV *= Math.pow(DECEL_PER_MS, dt * 1000);
+
+      const clamped = clampManual(manualOffset);
+      if (Math.abs(clamped - manualOffset) > 1) {
+        manualOffset = rubberBand(manualOffset);
+        springManualTo(clamped);
+      } else if (Math.abs(manualV) < 30) {
+        manualV = 0;
+        manualMode = 'idle';
+      }
+      dirtyNear(NEAR_RANGE);
+    } else if (manualMode === 'spring') {
+      if (!manualSpring.step(dt)) manualMode = 'idle';
+      manualOffset = manualSpring.value;
+      dirtyNear(NEAR_RANGE);
+    }
+
+    // 停手一段时间后恢复自动跟随（回位动画期间仍接管，避免和自动布局打架）
+    if (!manualReturning && manualMode !== 'drag' && tNow - manualSince > RESUME_MS) {
+      manualReturning = true;
+      manualV = 0;
+      springManualTo(0);
+      applyLayout(layoutAnchor < 0 ? 0 : layoutAnchor, 'seek');
+      dirtyNear(99);
+    }
+
+    if (manualReturning && manualMode === 'idle') {
+      manualReturning = false;
+      manualOffset = 0;
+      manual = false;
+      viewport.classList.remove('manual');
+      dirtyNear(99);
+    }
+  }
+
+  // ---- 指针 / 滚轮 ----
+
+  function bindScrollGestures() {
+    viewport.addEventListener('pointerdown', e => {
+      if (!lines.length || e.button > 0) return;
+      if (manualMode === 'inertia' || manualMode === 'spring') {
+        manualSpring.jump(manualOffset);
+        manualMode = 'drag';
+        manualV = 0;
+      }
+      dragState = { id: e.pointerId, y: e.clientY, base: manualOffset, active: false, samples: [] };
+    });
+
+    viewport.addEventListener('pointermove', e => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+
+      if (!dragState.active) {
+        if (Math.abs(e.clientY - dragState.y) < DRAG_THRESHOLD) return;
+        dragState.active = true;
+        dragState.y = e.clientY;
+        dragState.base = manualOffset;
+        dragState.samples = [];
+        try { viewport.setPointerCapture(e.pointerId); } catch (err) { /* 指针已释放 */ }
+        viewport.classList.add('dragging');
+        manualMode = 'drag';
+        manualV = 0;
+      }
+
+      e.preventDefault();
+      enterManual();
+      manualOffset = rubberBand(dragState.base + (e.clientY - dragState.y));
+      dirtyNear(NEAR_RANGE);
+
+      const now = performance.now();
+      dragState.samples.push({ t: now, y: e.clientY });
+      while (dragState.samples.length > 2 && now - dragState.samples[0].t > 100) dragState.samples.shift();
+    });
+
+    const finish = e => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+      let v = 0;
+      if (dragState.active) {
+        const s = dragState.samples;
+        const first = s[0], last = s[s.length - 1];
+        if (first && last && last.t > first.t && performance.now() - last.t < 80) {
+          v = ((last.y - first.y) / (last.t - first.t)) * 1000;
+        }
+        releaseManual(e.type === 'pointercancel' ? 0 : v);
+      }
+      dragState = null;
+      viewport.classList.remove('dragging');
+    };
+    viewport.addEventListener('pointerup', finish);
+    viewport.addEventListener('pointercancel', finish);
+
+    // 滚轮 / 触控板：累积位移，停手后走同一套回弹/惯性逻辑
+    viewport.addEventListener('wheel', e => {
+      if (!lines.length) return;
+      e.preventDefault();
+      const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? viewH : 1;
+      enterManual();
+      if (manualMode === 'inertia' || manualMode === 'spring') {
+        manualSpring.jump(manualOffset);
+      }
+      manualMode = 'idle';
+      manualV = 0;
+      manualOffset = rubberBand(manualOffset - e.deltaY * k);
+      dirtyNear(NEAR_RANGE);
+
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        const clamped = clampManual(manualOffset);
+        if (Math.abs(clamped - manualOffset) > 0.5) springManualTo(clamped);
+      }, 140);
+    }, { passive: false });
   }
 
   /** 距离分档：透明度 / 缩放 / 模糊。 */
@@ -1329,7 +1570,7 @@
       const l = lines[i];
       const moving = l.spring.settled ? false : l.spring.step(dt);
       if (moving || l.needsWrite) {
-        const dy = l.spring.value - l.natural;
+        const dy = l.spring.value + manualOffset - l.natural;
         l.lastDy = dy;
         l.node.style.transform =
           'translate3d(0,' + dy.toFixed(2) + 'px,0) scale(' + l.scale + ')';
@@ -1372,7 +1613,27 @@
     if (!syl.parts) return;
     const limit = syl.w + syl.g;
     const px = localPx < -limit ? -limit : localPx > limit ? limit : localPx;
-    for (const part of syl.parts) part.el.style.setProperty('--p', (px - part.off).toFixed(2) + 'px');
+
+    for (const part of syl.parts) {
+      part.el.style.setProperty('--p', (px - part.off).toFixed(2) + 'px');
+
+      // 词级动效：唱到的词轻微上浮；长音在中间位置 swell 一下。
+      // 两者都由该 span 自身的进度推导，所以 Seek 后会立刻得到正确状态。
+      const prog = part.w > 0 ? (px - part.off) / part.w : (px >= part.off ? 1 : 0);
+      const p = prog < 0 ? 0 : prog > 1 ? 1 : prog;
+
+      const rise = p <= 0 ? 0 : p >= 0.3 ? 1 : p / 0.3;
+      const swell = syl.long && p > 0 && p < 1 ? Math.sin(Math.PI * p) : 0;
+
+      const tf = rise === 0 && swell === 0
+        ? 'none'
+        : 'translateY(' + (-0.05 * rise).toFixed(3) + 'em) scale(' + (1 + 0.03 * swell).toFixed(4) + ')';
+
+      if (part.tf !== tf) {
+        part.tf = tf;
+        part.el.style.transform = tf === 'none' ? '' : tf;
+      }
+    }
   }
 
   function paintSweep(l, now) {
@@ -1421,13 +1682,18 @@
       return;
     }
 
+    stepManual(dt, tNow);
+
     const now = nowMs();
     const posLine = lastStarted(now + LOOKAHEAD_MS);
     const anchor = posLine >= 0 ? posLine : 0;
     const gap = posLine >= 0 && lines[posLine].end !== null && now >= lines[posLine].end;
     const idx = gap ? -1 : posLine;
 
-    if (anchor !== layoutAnchor) {
+    if (manual) {
+      // 用户正在接管滚动：停止自动布局，但高亮仍跟随当前播放位置
+      seekScroll = false;
+    } else if (anchor !== layoutAnchor) {
       const far = layoutAnchor < 0 || Math.abs(anchor - layoutAnchor) > 2;
       applyLayout(anchor, (seekScroll || far) ? 'seek' : 'tick');
       applyTiers(anchor);
@@ -1446,8 +1712,52 @@
 
     stepSprings(dt);
     if (idx >= 0 && lines[idx].syls) paintSweep(lines[idx], now);
+    paintInterludes(now, posLine);
 
     raf = requestAnimationFrame(frame);
+  }
+
+  // ---------------------------------------------------------------- 间奏点
+
+  let lastGapLine = -1;
+
+  function paintInterludes(now, posLine) {
+    let active = -1;
+    const cand = posLine < 0 ? 0 : posLine + 1;
+
+    for (const i of [cand, cand - 1]) {
+      const l = lines[i];
+      if (l && l.gap && now >= l.gap.start && now < l.gap.end) { active = i; break; }
+    }
+
+    if (active !== lastGapLine) {
+      const prev = lastGapLine >= 0 ? lines[lastGapLine] : null;
+      if (prev && prev.gap) {
+        prev.gap.el.classList.remove('on');
+        for (const dot of prev.gap.dots) {
+          dot.style.opacity = '';
+          dot.style.transform = '';
+        }
+        prev.gap.lastP = [null, null, null];
+      }
+      lastGapLine = active;
+      if (active >= 0) lines[active].gap.el.classList.add('on');
+    }
+
+    if (active < 0) return;
+
+    const g = lines[active].gap;
+    // 相位由「当前时间 − 空档起点」推导：Seek 后自动从目标位置重新开始
+    const t = (now - g.start) / 1000;
+
+    for (let k = 0; k < 3; k++) {
+      const p = 0.5 + 0.5 * Math.sin((t * 2.4 - k * 0.42) * Math.PI);
+      if (g.lastP[k] !== null && Math.abs(p - g.lastP[k]) < 0.01) continue;
+      g.lastP[k] = p;
+      const dot = g.dots[k];
+      dot.style.opacity = (0.18 + 0.82 * p).toFixed(3);
+      dot.style.transform = 'scale(' + (0.72 + 0.5 * p).toFixed(3) + ')';
+    }
   }
 
   // 最后一个 start <= now 的行（可能已结束；用于推导“已播完”的行）
@@ -1463,6 +1773,7 @@
   // ---------------------------------------------------------------- 交互
 
   cover.addEventListener('load', () => applyAmbient(cover));
+  bindScrollGestures();
 
   $('pair').addEventListener('click', pair);
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') pair(); });
@@ -1839,6 +2150,15 @@
         source: probeOffset !== null ? 'roundtrip' : 'skewP10', latencyMs: clockLatencyMs, trimMs: trimMs
       }),
       setTrim: setTrimMs,
+      ui: () => {
+        const t = nowMs();
+        return {
+          manual: manual, mode: manualMode, offset: Math.round(manualOffset),
+          bounds: { min: Math.round(manualBounds.min), max: Math.round(manualBounds.max) },
+          gapLine: lastGapLine, now: Math.round(t), posLine: lastStarted(t),
+          gaps: lines.filter(l => l.gap).map(l => ({ start: l.gap.start, end: l.gap.end }))
+        };
+      },
       reset: () => { posRows.length = 0; anchorRows.length = 0; pulls.length = 0; }
     };
     window.__lcDiag = api;

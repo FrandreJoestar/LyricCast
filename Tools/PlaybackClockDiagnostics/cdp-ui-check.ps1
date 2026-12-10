@@ -22,11 +22,20 @@ await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json
 return 1;})()
 '@
  [void](Rpc 4 'Runtime.evaluate' @{expression=$pair;awaitPromise=$true;returnByValue=$true})
+ # 在文档加载前就注入错误捕获，否则初始化阶段的异常抓不到
+ $errHook = @'
+(() => {
+  window.__lcErrors = [];
+  addEventListener('error', e => window.__lcErrors.push(String(e.message)));
+  addEventListener('unhandledrejection', e => window.__lcErrors.push(String(e.reason)));
+})()
+'@
+ [void](Rpc 4 'Page.addScriptToEvaluateOnNewDocument' @{ source = $errHook })
  [void](Rpc 5 'Page.navigate' @{url="http://127.0.0.1:41234/"})
  Start-Sleep -Seconds 6
  $fps=@'
 new Promise(async (res) => {
-  const errs = [];
+  const errs = (window.__lcErrors || []).slice();
   window.addEventListener('error', e => errs.push(String(e.message)));
   window.addEventListener('unhandledrejection', e => errs.push(String(e.reason)));
   let n = 0; const t0 = performance.now();
