@@ -81,17 +81,12 @@
     padding:calc(16px + env(safe-area-inset-top)) 22px 8px;
   }
   .disc{
-    position:relative; flex:none; width:46px; height:46px; border-radius:50%;
+    position:relative; flex:none; width:52px; height:52px; border-radius:13px;
     overflow:hidden; background:#0f1118; display:none;
-    box-shadow:0 0 0 1px rgba(255,255,255,.08), 0 10px 30px rgba(0,0,0,.55);
+    box-shadow:0 0 0 1px rgba(255,255,255,.09), 0 10px 28px rgba(0,0,0,.55);
   }
   .disc.on{display:block}
   .disc img{width:100%; height:100%; object-fit:cover; display:block}
-  .disc .hole{
-    position:absolute; left:50%; top:50%; width:7px; height:7px; margin:-3.5px 0 0 -3.5px;
-    border-radius:50%; background:var(--ink);
-    box-shadow:0 0 0 1px rgba(0,0,0,.65), 0 0 0 2px rgba(255,255,255,.05);
-  }
   .ident{min-width:0; flex:1; overflow:hidden}
   .title{
     font-family:var(--font-display); font-weight:700; font-size:16px; line-height:1.25;
@@ -135,21 +130,13 @@
   }
 
   .line{
-    position:relative; margin:0; padding-left:18px;
+    position:relative; margin:0;
     opacity:var(--o, .45);
     filter:var(--b, none);
     transform-origin:0 50%;
     transition:opacity .45s ease, filter .45s ease;
   }
   .line.active{opacity:1}
-
-  /* 行首一道极细的暖光，像歌词本上的手绘竖线 */
-  .line::before{
-    content:""; position:absolute; left:0; top:.42em; bottom:.42em; width:2px; border-radius:2px;
-    background:linear-gradient(180deg, var(--warm), rgba(244,178,95,0));
-    opacity:0; transition:opacity .35s ease;
-  }
-  .line.active::before{opacity:.85}
 
   .line-primary{
     font-family:var(--font-lyrics); font-weight:600;
@@ -160,14 +147,14 @@
   .line.active:not(.k) .line-primary{color:var(--text)}
   .line.active.k .line-primary{filter:drop-shadow(0 0 16px rgba(244,178,95,.16))}
 
-  /* 逐字：每个 span 自带横向渐变，换行时也成立，不需要测量文本宽度 */
+  /* 逐字遮罩：--p 与 --g 都是 px（同一单位，软边才能正确衔接）。
+     p <= -g 时整段完全 dim；p 落在 [-g, 0] 时只有紧邻前沿的那个音节带一小段过渡。 */
   .line.k .syl{
     display:inline-block; white-space:pre; color:transparent;
     background-image:linear-gradient(90deg,
-      var(--warm) 0 var(--p, 0%),
-      var(--hot) var(--p, 0%),
-      var(--hot) calc(var(--p, 0%) + var(--g, 0px)),
-      var(--dim) calc(var(--p, 0%) + var(--g, 0px) + 1px));
+      var(--warm) 0 var(--p, 0px),
+      var(--hot) var(--p, 0px),
+      var(--dim) calc(var(--p, 0px) + var(--g, 0px)));
     -webkit-background-clip:text; background-clip:text;
   }
 
@@ -266,7 +253,7 @@
       flex-direction:column; align-items:flex-start; justify-content:center;
       gap:16px; padding:0 0 0 clamp(20px, 5vw, 64px); overflow:visible;
     }
-    .disc{width:clamp(120px, 46%, 240px); height:auto; aspect-ratio:1}
+    .disc{width:clamp(120px, 46%, 240px); height:auto; aspect-ratio:1; border-radius:clamp(14px, 2vw, 22px)}
     .ident{flex:none; max-width:100%}
     .title{font-size:clamp(19px, 2.1vw, 32px); white-space:normal; line-height:1.3}
     .meta{white-space:normal}
@@ -279,7 +266,7 @@
   @media (prefers-reduced-motion:reduce){
     .haze::after{animation:none}
     .empty::before,body[data-conn="connecting"] .signal{animation:none}
-    .line,.line::before,.line-primary{transition:none}
+    .line,.line-primary{transition:none}
   }
 </style>
 </head>
@@ -289,7 +276,7 @@
 
 <div class="app">
   <header class="top">
-    <div class="disc" id="disc"><img id="cover" alt=""><i class="hole"></i></div>
+    <div class="disc" id="disc"><img id="cover" alt=""></div>
     <div class="ident">
       <div class="title" id="title">等待播放</div>
       <div class="meta" id="meta"></div>
@@ -783,6 +770,40 @@
   ambientCanvas.width = 12;
   ambientCanvas.height = 12;
 
+  // HSL -> CSS（h ∈ [0,1)），用于把封面主色派生出一整套主题色
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn;
+    const sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    let h;
+    if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    return [h / 6, sat, l];
+  }
+
+  function hslCss(h, sat, l) {
+    const f = n => {
+      const k = (n + h * 12) % 12;
+      const c = l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(c * 255);
+    };
+    return 'rgb(' + f(0) + ',' + f(8) + ',' + f(4) + ')';
+  }
+
+  const THEME_VARS = ['--warm', '--hot', '--dim', '--ash', '--muted'];
+  const DEFAULT_HUE = 32 / 360;      // 未取到封面时的默认暖橙
+
+  function resetPalette() {
+    const root = document.documentElement;
+    for (const v of THEME_VARS) root.style.removeProperty(v);
+    const haze = document.querySelector('.haze');
+    if (haze) { haze.style.removeProperty('--c1'); haze.style.removeProperty('--c2'); }
+  }
+
   const toGlow = (r, g, b) => {
     const mx = Math.max(r, g, b);
     if (mx < 1) return '244,178,95';
@@ -796,8 +817,7 @@
     if (!haze) return;
 
     if (!img || !img.naturalWidth) {
-      haze.style.removeProperty('--c1');
-      haze.style.removeProperty('--c2');
+      resetPalette();
       return;
     }
 
@@ -843,6 +863,19 @@
 
     haze.style.setProperty('--c1', toGlow(warm.r, warm.g, warm.b));
     haze.style.setProperty('--c2', toGlow(avg.r * 0.78, avg.g * 0.86, avg.b * 1.14));
+
+    // 由主色派生整套主题色：饱和度不足（黑白封面）时回落到默认暖橙
+    let [h, s0] = rgbToHsl(warm.r, warm.g, warm.b);
+    if (!(s0 > 0.08)) { h = DEFAULT_HUE; s0 = 0.6; }
+
+    const sat = Math.max(0.5, Math.min(0.88, s0 * 1.7));
+    const root = document.documentElement;
+
+    root.style.setProperty('--warm', hslCss(h, sat, 0.63));
+    root.style.setProperty('--hot', hslCss(h, sat * 0.72, 0.94));
+    root.style.setProperty('--dim', hslCss(h, Math.min(0.2, s0 * 0.4), 0.47));
+    root.style.setProperty('--ash', hslCss(h, Math.min(0.13, s0 * 0.28), 0.63));
+    root.style.setProperty('--muted', hslCss(h, Math.min(0.11, s0 * 0.24), 0.54));
   }
 
   // ---------------------------------------------------------------- 歌词渲染
@@ -1185,14 +1218,20 @@
 
       if (l.syls && l.syls.length) {
         let vx = 0;
-        for (const s of l.syls) {
-          let w = 0;
-          for (const el of s.els) w += el.offsetWidth;
-          s.w = w;
-          s.vx = vx;
-          s.g = fade;
-          s.p = null;
-          vx += w;
+        for (const syl of l.syls) {
+          let off = 0;
+          syl.parts = syl.els.map(el => {
+            const w = el.offsetWidth;
+            const part = { el, off, w };
+            off += w;
+            return part;
+          });
+          syl.w = off;
+          syl.vx = vx;
+          syl.g = fade;
+          const g = fade.toFixed(1) + 'px';
+          for (const part of syl.parts) part.el.style.setProperty('--g', g);
+          vx += off;
         }
         l.total = vx;
       }
@@ -1325,37 +1364,31 @@
     return l.total + half;
   }
 
+  /**
+   * 把「该音节起点处的前沿位置（px，相对音节起点）」写到它的每个 span 上。
+   * 直接做减法、不做比例往返，保证同一帧里所有 span 用的是同一个前沿。
+   */
+  function paintSpan(syl, localPx) {
+    if (!syl.parts) return;
+    const limit = syl.w + syl.g;
+    const px = localPx < -limit ? -limit : localPx > limit ? limit : localPx;
+    for (const part of syl.parts) part.el.style.setProperty('--p', (px - part.off).toFixed(2) + 'px');
+  }
+
   function paintSweep(l, now) {
     const front = sweepFront(l, now);
     if (front === l.front) return;
     l.front = front;
     l.fillAll = null;
-
-    for (const s of l.syls) {
-      const p = s.w > 0 ? (front - s.vx) / s.w : (front >= s.vx ? 1 : 0);
-      setSylProgress(s, p);
-    }
+    for (const s of l.syls) paintSpan(s, front - s.vx);
   }
 
-  function setSylProgress(syl, p) {
-    const q = p < -1.5 ? -1.5 : p > 1 ? 1 : p;
-    if (syl.p !== null && Math.abs(q - syl.p) < 0.002) return;
-    syl.p = q;
-
-    const pct = (q * 100).toFixed(2) + '%';
-    const g = syl.g.toFixed(1) + 'px';
-    for (const el of syl.els) {
-      el.style.setProperty('--p', pct);
-      el.style.setProperty('--g', g);
-    }
-  }
-
-  /** 把整行一次性设为已唱完（1）或未开始（0）。 */
+  /** v=1 整行点亮，v=0 整行熄灭。 */
   function setSweepAll(l, v) {
     if (!l.syls) return;
     l.front = NaN;
     l.fillAll = v;
-    for (const s of l.syls) setSylProgress(s, v);
+    for (const s of l.syls) paintSpan(s, v > 0 ? s.w + s.g : -s.w - s.g);
   }
 
   /** 保证 idx 之前的行全部点亮、之后全部熄灭（正常前进时只动一行）。 */
