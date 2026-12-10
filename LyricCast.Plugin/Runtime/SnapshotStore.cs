@@ -29,6 +29,9 @@ namespace LyricCast.Plugin.Runtime
 
         /// <summary>最近一次被采纳的宿主位置值；用于识别“重复上报同一个冻结值”。</summary>
         private double _hostPositionMs = double.NaN;
+
+        /// <summary>切歌后已收到的位置采样数；头几条样本直接硬对齐。</summary>
+        private int _samplesSinceSongChange = int.MaxValue;
         private string _positionSongKey = "";
 
         /// <summary>超过该幅度的位置变化视为 Seek（其余按插值漂移处理）。</summary>
@@ -121,37 +124,67 @@ namespace LyricCast.Plugin.Runtime
         {
             var previous = _current;
 
+            // 切歌 / 首帧：先以宿主当前值为起点。
+            // 注意：播放器（如网易云）在切歌瞬间往往还报 0 或上一首的旧值，
+            // 所以这个起点可能是错的 —— 由下面的「宿主前进即校正」在 1 秒内修回来。
             if (!string.Equals(songKey, _positionSongKey, StringComparison.Ordinal) || !previous.Ready)
             {
                 _positionSongKey = songKey;
                 _hostPositionMs = hostPositionMs;
+                _samplesSinceSongChange = 0;
                 return (hostPositionMs, now);
             }
 
             // 上一条锚点继续插值时，此刻应有的位置
             var predicted = previous.PositionMs + (previous.IsPlaying ? Math.Max(0, now - previous.PositionAtUnixMs) : 0);
 
-            if (double.IsNaN(_hostPositionMs) || Math.Abs(hostPositionMs - predicted) >= SeekBandMs)
+            // 1) 宿主重复上报同一个值（SMTC 常见的“冻结数秒”）：保持插值，避免被打回冻结值
+            if (Math.Abs(hostPositionMs - _hostPositionMs) < 1.0)
             {
-                // 真 Seek（或从未采样过）：以宿主为准重建基准
-                _hostPositionMs = hostPositionMs;
+                var carried = (!isPlaying && !previous.IsPlaying) ? previous.PositionMs : predicted;
+                return (Math.Max(0, carried), now);
+            }
+
+            if (_samplesSinceSongChange < int.MaxValue) _samplesSinceSongChange++;
+
+            // 宿主给出了新值 —— 它是权威的，必须据此校正。
+            // 旧实现只在 |host - predicted| >= 1500 时才重锚，导致切歌瞬间的
+            // 常数偏差（例如 470ms）被永久冻结，只有用户手动 seek 才能恢复。
+            _hostPositionMs = hostPositionMs;
+            var delta = hostPositionMs - predicted;
+
+            // 2) 真 Seek（大幅跳转）：一步到位，由 BroadcastProgress 转成 playback 硬重锚
+            if (Math.Abs(delta) >= SeekBandMs)
+            {
+                _log($"[pos] seek 重锚 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0}");
                 return (hostPositionMs, now);
             }
 
-            if (hostPositionMs > _hostPositionMs + 1.0)
+            // 3) 切歌初期：我们的起点已知可能是错的（播放器常报 0 或旧值），
+            //    此时宿主一前进就直接对齐，不必等渐进收敛。
+            if (_samplesSinceSongChange < 3 && Math.Abs(delta) >= 40)
             {
-                _hostPositionMs = hostPositionMs;
+                _log($"[pos] 切歌对齐 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0}");
+                return (hostPositionMs, now);
             }
 
-            // 宿主未前进（重复上报/小幅抖动）：保持插值连续，不倒退、不冻结
-            var carried = Math.Max(0, predicted);
-            if (!isPlaying && !previous.IsPlaying)
+            // 4) 基本一致：直接采用（消除抖动）
+            if (Math.Abs(delta) < 40)
             {
-                // 暂停期间不推进
-                carried = Math.Max(0, previous.PositionMs);
+                return (hostPositionMs, now);
             }
 
-            return (carried, now);
+            // 5) 中等偏差：按比例收敛，避免一次性跳变被用户看见
+            var step = delta * 0.45;
+            if (step > 150) step = 150;
+            if (step < -150) step = -150;
+
+            if (Math.Abs(delta) >= 100)
+            {
+                _log($"[pos] 收敛 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0} 本次={step:F0}");
+            }
+
+            return (Math.Max(0, predicted + step), now);
         }
 
         public CoverPayload? GetCover()
