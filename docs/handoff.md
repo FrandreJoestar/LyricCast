@@ -154,6 +154,23 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 
 ---
 
+## 4.6 Web UI 升级（2026-12-10，参照 Ruytha/lyric-player）
+
+只改表现层 `LyricCast.Server/wwwroot/index.html`，**未动**协议 / DTO / PlaybackClock / 配对 / 诊断。详见 `docs/reports/LyricCast_UI_Upgrade_Report.md`。
+
+- 滚动：整轨 CSS 过渡 → **每行一个解析式阻尼弹簧**（闭式解、与帧率无关），焦点切换时 45 ms 阶梯级联
+- 层次：6 档 `--o / --b`（透明度 / 模糊），已唱过的行再多退一档；`d >= 6` 直接 `visibility:hidden`
+- 逐字：由“每词各自一条渐变”改为**单条连续前沿**扫描整行（按阅读顺序累计宽度，换行仍正确）
+- 背景：封面 → 12×12 采样 → 两个主色写入 `.haze` 的 `--c1/--c2`，26 s 慢速漂移（纯 canvas 2D）
+- 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
+- `prefers-reduced-motion` 直接落位、关模糊与漂移
+
+实测：60.1 fps / 模糊层 6 / 隐藏行 50 / 0 运行时错误；播放时钟残留偏差 p50 0.20 ms、p95 0.60 ms，行索引倒退 0。
+
+新增工具：`Tools/PlaybackClockDiagnostics/cdp-ui-shot.ps1`（竖/横屏截图）、`cdp-ui-check.ps1`（帧率+模糊层+错误）。
+
+---
+
 ## 5. 已验证（可复述）
 
 - `Tools/PairingProbe`：52/52 PASS（P1–P9、D1–D9、A1–A8、W1–W8；含 6 并发只成功 1 个、损坏文件保留、管理限速、过期设备重启后仍无效）
