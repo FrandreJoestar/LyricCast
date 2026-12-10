@@ -376,6 +376,37 @@ LyricCast.Server/frontend/
 **结论**：S1 达成"建立构建流程且零逻辑改动"，全部验收项通过。当前 `wwwroot/index.html`
 与 `frontend/` 是"生成物 ↔ 源"的关系；下一轮 S2 抽 `spring.js` 时才首次引入真正的模块拆分。
 
+### 5.2 S2 实施结果：抽出 `spring.js`（2026-12-10）
+
+**改动**：`solveSpring()` + `class Spring`（含注释 105 行）从 `app.js` 移到 `src/spring.js`，
+`export` 后由 `app.js` `import`。`manualSpring = new Spring(SPRING_SOFT)` 留在 app.js
+（保持"class 定义之后再实例化"，避免 S1 前那次的 TDZ 问题）。
+
+**产物对比（S1 → S2）**
+
+| 项 | 结果 |
+|---|---|
+| 产物行数 | 2273 → 2275 |
+| 字节 | 70.8 → 70.7 KB |
+| 唯一差异 | esbuild 把被依赖模块排在前面（`spring.js` 的 `solveSpring`/`class Spring` 提到 IIFE 之外），以及一个局部变量重命名（`b`→`b2`，避免跨模块遮蔽）。语义等价 |
+
+**回归**
+
+| 项目 | 结果 |
+|---|---|
+| 新增功能冒烟 `cdp-ui-func.ps1`（7 项） | **7/7 PASS**：词级变换（`translateY(-0.05em) scale(1)`，5/5 个 span）、拖动 offset −160、惯性 −215~−238、3s 回位 offset 0、间奏点组存在、空档点亮且三点错相（0.535/0.184/0.442） |
+| 加载时序 A/B（S1 vs S2，各 2–3 轮） | firstLine 24.8 / 29.3 / 37.4 / 50.9（S1）vs 28.2 / 36.5 / 39.0（S2）→ **差异小于同一产物自身的波动**，判定无退化 |
+| 真实宿主（58 行） | 59.6 fps、0 运行时错误、`|diff|` p50 0.40 ms / p95 2.80 ms、行索引倒退 0 |
+| 横屏截图 | 与基线一致 |
+
+**顺带改进（测试基建）**
+
+1. 新增 `Tools/PlaybackClockDiagnostics/cdp-ui-func.ps1`：不依赖宿主的功能冒烟
+   （手势 / 间奏点 / 词级），供 S2–S10 每步复用。
+2. `ui-harness.mjs` 改为**每个连接从 0 开始计时**，使"第 5 行前 6.5s 间奏"每次刷新都会
+   稳定经过，自动化测试可重复（此前夹具跑久了位置会越过间奏）。
+3. `cdp-ui-check.ps1` 支持 `-Url`。
+
 ---
 
 ## 6. 风险与对策

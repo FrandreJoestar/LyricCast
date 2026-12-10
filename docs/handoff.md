@@ -216,7 +216,11 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
 - 实测 A/B：传输 78.8 → 70.8 KB（−10%），请求数不变 2；FCP 48→52ms、LCP 68→68ms、
   首次歌词 27.4→30.2ms（均在 +15ms 阈值内）；帧间隔 p50/p95/mean 完全一致。
 - 注意：esbuild 会丢弃普通注释，注释只在 `frontend/src` 维护；**不要手改 `wwwroot/index.html`**。
-- 后续 S2–S10（抽 spring / clock / renderer / gesture / ambient+ui / diag / CSS）见
+- **S2 已完成**：`src/spring.js`（`solveSpring` + `class Spring`，105 行）独立成模块，
+  产物 70.7 KB，7/7 功能冒烟通过，真实宿主 59.6fps / `|diff|` p50 0.40ms / 0 倒退。
+- 新增 `Tools/PlaybackClockDiagnostics/cdp-ui-func.ps1`：不依赖宿主的功能冒烟（手势/间奏/词级）；
+  `ui-harness.mjs` 改为每连接从 0 计时，间奏场景可重复。
+- 后续 S3–S10（clock / lyrics-data / renderer / gesture / ambient+ui / diag / CSS）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---

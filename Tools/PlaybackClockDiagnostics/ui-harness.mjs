@@ -56,9 +56,10 @@ const lyrics = { state: 3, songKey: 'stub-1', matchesCurrentSong: true, lines };
 const durationMs = lines.length * LINE_MS;
 
 const now = () => Date.now();
-let t0 = now();
 
-function snapshot() {
+// 每个连接从 0 开始计时：这样每次刷新页面都能确定性地经过「第 5 行前的 6.5s 间奏」，
+// 便于自动化回归（否则夹具跑久了位置会越过间奏）。
+function snapshot(t0) {
   const pos = (now() - t0) % durationMs;
   return {
     ready: true, version: 1, updatedAtUnixMs: now(),
@@ -69,10 +70,12 @@ function snapshot() {
   };
 }
 
+const serverT0 = now();   // 仅用于 /api/state（无连接态）
+
 const server = http.createServer((req, res) => {
   if (req.url.startsWith('/api/state')) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify(snapshot()));
+    return res.end(JSON.stringify(snapshot(serverT0)));
   }
   if (req.url === '/ws') return; // 不会走到这里
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -108,15 +111,17 @@ server.on('upgrade', (req, socket) => {
   socket.on('data', () => {});   // 忽略客户端上行
 
   let seq = 1;
+  const t0 = now();                       // 本连接的时间原点
+  const snap = () => snapshot(t0);
   const send = (type, data) => socket.write(frame(JSON.stringify({
     type, seq: seq++, at: now(), data
   })));
 
-  send('hello', snapshot());
+  send('hello', snap());
   setTimeout(() => send('lyrics', lyrics), 30);
 
   const tick = setInterval(() => {
-    const s = snapshot();
+    const s = snap();
     send('position', {
       positionMs: s.positionMs, atUnixMs: s.positionAtUnixMs,
       isPlaying: true, durationMs: s.durationMs
