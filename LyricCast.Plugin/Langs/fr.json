@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Port HTTP / WebSocket",
   "Settings.Port.Desc": "Port d'accès au réseau local (1–65535). Par défaut 41234. Réactivez le plugin après modification.",
   "Settings.AccessToken.Label": "Jeton d'accès",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Autoriser les requêtes cross-origin",
   "Settings.EnableCors.Desc": "Désactivé par défaut. À activer uniquement pour appeler l'API depuis une autre page web.",
   "Settings.MaxWebSocketClients.Label": "Nombre maximal de clients WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Les nouvelles connexions au-delà de cette limite sont refusées (503). Plage 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Les nouvelles connexions au-delà de cette limite sont refusées (503). Plage 1–32.",
+  "Settings.PositionOffsetMs.Label": "Ajustement fin du décalage des paroles (ms)",
+  "Settings.PositionOffsetMs.Desc": "Valeur par défaut 0. Correction manuelle ajoutée au décalage automatique par lecteur : positif = paroles plus tôt, négatif = plus tard, plage -2000 à 2000.",
+  "Settings.UseSourceProfile.Label": "Décalage automatique selon le lecteur",
+  "Settings.UseSourceProfile.Desc": "Activé par défaut. Applique les décalages intégrés selon le lecteur (Apple Music +1000 ms, NetEase +275 ms, autres 0), comme BetterLyrics. L'ajustement manuel s'y ajoute.",
+  "Settings.PositionFollowThresholdMs.Label": "Seuil de suivi de position (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Valeur par défaut 400. En dessous de cet écart, le plugin n'utilise pas la position signalée par le lecteur et avance localement ; cela évite de prendre le signal quantifié (~1 s) pour la position réelle. 0 = toujours suivre."
 }

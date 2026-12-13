@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Porta HTTP / WebSocket",
   "Settings.Port.Desc": "Porta de acesso à LAN (1–65535). Padrão 41234. Reative o plugin após alterar.",
   "Settings.AccessToken.Label": "Token de acesso",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Permitir solicitações cross-origin",
   "Settings.EnableCors.Desc": "Desativado por padrão. Ative apenas para chamar a API a partir de outra página web.",
   "Settings.MaxWebSocketClients.Label": "Máximo de clientes WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Novas conexões acima deste limite são recusadas com 503. Intervalo 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Novas conexões acima deste limite são recusadas com 503. Intervalo 1–32.",
+  "Settings.PositionOffsetMs.Label": "Ajuste fino do deslocamento da letra (ms)",
+  "Settings.PositionOffsetMs.Desc": "Valor padrão 0. Correção manual somada ao deslocamento automático por player: positivo = letra mais cedo, negativo = mais tarde, faixa -2000 a 2000.",
+  "Settings.UseSourceProfile.Label": "Deslocamento automático por player",
+  "Settings.UseSourceProfile.Desc": "Ativado por padrão. Aplica deslocamentos embutidos por player (Apple Music +1000 ms, NetEase +275 ms, outros 0), como no BetterLyrics. O ajuste manual é somado por cima.",
+  "Settings.PositionFollowThresholdMs.Label": "Limite de acompanhamento da posição (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Valor padrão 400. Abaixo dessa diferença o plugin não segue a posição informada e avança localmente; assim o reporte quantizado (~1 s) não é tomado como posição real. 0 = sempre seguir."
 }

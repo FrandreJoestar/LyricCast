@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Port HTTP / WebSocket",
   "Settings.Port.Desc": "Port akses LAN (1–65535). Default 41234. Aktifkan ulang plugin setelah diubah.",
   "Settings.AccessToken.Label": "Token akses",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Izinkan permintaan lintas asal",
   "Settings.EnableCors.Desc": "Nonaktif secara default. Aktifkan hanya saat memanggil API dari halaman web lain.",
   "Settings.MaxWebSocketClients.Label": "Maksimum klien WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Koneksi baru di atas batas ini ditolak (503). Rentang 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Koneksi baru di atas batas ini ditolak (503). Rentang 1–32.",
+  "Settings.PositionOffsetMs.Label": "Penyetelan halus offset lirik (ms)",
+  "Settings.PositionOffsetMs.Desc": "Bawaan 0. Koreksi manual di atas offset otomatis per pemutar: positif = lirik lebih awal, negatif = lebih lambat, rentang -2000–2000.",
+  "Settings.UseSourceProfile.Label": "Offset otomatis per pemutar",
+  "Settings.UseSourceProfile.Desc": "Aktif secara bawaan. Menerapkan offset bawaan sesuai pemutar (Apple Music +1000 ms, NetEase +275 ms, lainnya 0), seperti BetterLyrics. Koreksi manual ditambahkan di atasnya.",
+  "Settings.PositionFollowThresholdMs.Label": "Ambang pelacakan posisi (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Bawaan 400. Di bawah selisih ini plugin tidak mengikuti posisi yang dilaporkan dan berjalan lokal; sehingga laporan terkuantisasi (~1 s) tidak dianggap posisi sebenarnya. 0 = selalu ikuti."
 }

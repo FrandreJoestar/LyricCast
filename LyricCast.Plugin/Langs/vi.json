@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Cổng HTTP / WebSocket",
   "Settings.Port.Desc": "Cổng truy cập LAN (1–65535). Mặc định 41234. Bật lại plugin sau khi thay đổi.",
   "Settings.AccessToken.Label": "Mã truy cập",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Cho phép yêu cầu khác nguồn",
   "Settings.EnableCors.Desc": "Tắt mặc định. Chỉ bật khi gọi API từ một trang web khác.",
   "Settings.MaxWebSocketClients.Label": "Số máy khách WebSocket tối đa",
-  "Settings.MaxWebSocketClients.Desc": "Các kết nối mới vượt giới hạn này bị từ chối (503). Phạm vi 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Các kết nối mới vượt giới hạn này bị từ chối (503). Phạm vi 1–32.",
+  "Settings.PositionOffsetMs.Label": "Tinh chỉnh độ lệch lời (ms)",
+  "Settings.PositionOffsetMs.Desc": "Mặc định 0. Hiệu chỉnh thủ công cộng thêm trên độ lệch tự động theo trình phát: dương = lời sớm hơn, âm = muộn hơn, phạm vi -2000–2000.",
+  "Settings.UseSourceProfile.Label": "Tự động lệch theo trình phát",
+  "Settings.UseSourceProfile.Desc": "Bật mặc định. Áp dụng độ lệch có sẵn theo trình phát (Apple Music +1000 ms, NetEase +275 ms, khác 0), giống BetterLyrics. Hiệu chỉnh thủ công được cộng thêm.",
+  "Settings.PositionFollowThresholdMs.Label": "Ngưỡng bám vị trí (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Mặc định 400. Dưới mức lệch này plugin không bám theo vị trí trình phát báo mà chạy cục bộ; nhờ đó báo cáo lượng tử (~1 s) không bị coi là vị trí thật. 0 = luôn bám."
 }

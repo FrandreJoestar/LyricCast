@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Port HTTP / WebSocket",
   "Settings.Port.Desc": "Port akses LAN (1–65535). Lalai 41234. Dayakan semula pemalam selepas diubah.",
   "Settings.AccessToken.Label": "Token akses",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Benarkan permintaan silang asal",
   "Settings.EnableCors.Desc": "Dimatikan secara lalai. Dayakan hanya apabila memanggil API daripada halaman web lain.",
   "Settings.MaxWebSocketClients.Label": "Maksimum klien WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Sambungan baharu melebihi had ini ditolak (503). Julat 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Sambungan baharu melebihi had ini ditolak (503). Julat 1–32.",
+  "Settings.PositionOffsetMs.Label": "Pelarasan halus offset lirik (ms)",
+  "Settings.PositionOffsetMs.Desc": "Lalai 0. Pembetulan manual di atas offset automatik mengikut pemain: positif = lirik lebih awal, negatif = lebih lewat, julat -2000–2000.",
+  "Settings.UseSourceProfile.Label": "Offset automatik mengikut pemain",
+  "Settings.UseSourceProfile.Desc": "Hidup secara lalai. Menggunakan offset terbina mengikut pemain (Apple Music +1000 ms, NetEase +275 ms, lain-lain 0), seperti BetterLyrics. Pembetulan manual ditambah di atasnya.",
+  "Settings.PositionFollowThresholdMs.Label": "Ambang penjejakan kedudukan (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Lalai 400. Di bawah perbezaan ini pemain tidak diikuti dan berjalan secara setempat; laporan terkuantum (~1 s) tidak dianggap kedudukan sebenar. 0 = sentiasa ikut."
 }

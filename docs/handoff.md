@@ -187,6 +187,9 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
   叠加其上的手动微调；实际跟随阈值 = `PositionFollowThresholdMs + |档案偏移|`。
   识别实时生效（读 `CurrentMediaSourceProviderInfo.Provider` + 宿主的 `PlayerIdHelper`），
   **未改协议**。日志：`[pos] 播放器档案 <name> offset=<n>ms`
+- 新增设置的三条文案已补进 **全部 19 个 `Langs/*.json`**（此前只有 `SettingTextFallbacks` 里的英文兜底，
+  所以设置页显示英文）。**踩坑**：`Langs` 是 `PreserveNewest` 随构建复制到 `bin` 的，
+  改完语言文件必须 `dotnet build` 再部署，否则拷过去的是旧文件
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 

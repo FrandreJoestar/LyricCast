@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "HTTP / WebSocket port",
   "Settings.Port.Desc": "LAN access port (1–65535). Default 41234. Re-enable the plugin after changing.",
   "Settings.AccessToken.Label": "Access token",
@@ -7,6 +7,12 @@
   "Settings.EnableCors.Desc": "Off by default. Only enable when calling the API from another web page.",
   "Settings.MaxWebSocketClients.Label": "Max WebSocket clients",
   "Settings.MaxWebSocketClients.Desc": "New connections beyond this limit are rejected with 503. Range 1–32.",
+  "Settings.PositionOffsetMs.Label": "Lyric offset trim (ms)",
+  "Settings.PositionOffsetMs.Desc": "Default 0. Extra manual trim on top of the per-player auto offset: positive = lyrics earlier, negative = later, range -2000 to 2000.",
+  "Settings.UseSourceProfile.Label": "Auto offset by player",
+  "Settings.UseSourceProfile.Desc": "On by default. Applies built-in per-player offsets (Apple Music +1000 ms, NetEase +275 ms, others 0), mirroring BetterLyrics. The manual trim is added on top.",
+  "Settings.PositionFollowThresholdMs.Label": "Position follow threshold (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Default 400. Below this deviation the plugin free-runs instead of following the player position, avoiding the ~1 s quantized reporting being treated as the real position. 0 = always follow.",
   "Settings.Pairing.Label": "Device pairing",
   "Settings.Pairing.Desc": "Open the pairing page on this PC to view the current code and manage paired devices.",
   "Settings.Pairing.Button": "Open pairing page"

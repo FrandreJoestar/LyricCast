@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Puerto HTTP / WebSocket",
   "Settings.Port.Desc": "Puerto de acceso LAN (1–65535). Predeterminado 41234. Vuelve a activar el plugin tras cambiarlo.",
   "Settings.AccessToken.Label": "Token de acceso",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Permitir solicitudes de origen cruzado",
   "Settings.EnableCors.Desc": "Desactivado por defecto. Actívalo solo para llamar a la API desde otra página web.",
   "Settings.MaxWebSocketClients.Label": "Máximo de clientes WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Las conexiones nuevas que superen este límite se rechazan con 503. Rango 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Las conexiones nuevas que superen este límite se rechazan con 503. Rango 1–32.",
+  "Settings.PositionOffsetMs.Label": "Ajuste fino del desfase de letra (ms)",
+  "Settings.PositionOffsetMs.Desc": "Valor predeterminado 0. Corrección manual añadida al desfase automático por reproductor: positivo = letra más pronto, negativo = más tarde, rango -2000 a 2000.",
+  "Settings.UseSourceProfile.Label": "Desfase automático por reproductor",
+  "Settings.UseSourceProfile.Desc": "Activado por defecto. Aplica desfases integrados según el reproductor (Apple Music +1000 ms, NetEase +275 ms, otros 0), igual que BetterLyrics. El ajuste manual se suma encima.",
+  "Settings.PositionFollowThresholdMs.Label": "Umbral de seguimiento de posición (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Valor predeterminado 400. Por debajo de esta diferencia, el plugin no sigue la posición informada y avanza localmente; así no toma el informe cuantizado (~1 s) como posición real. 0 = seguir siempre."
 }

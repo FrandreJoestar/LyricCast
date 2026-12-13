@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "พอร์ต HTTP / WebSocket",
   "Settings.Port.Desc": "พอร์ตเข้าถึง LAN (1–65535) ค่าเริ่มต้น 41234 เปิดใช้งานปลั๊กอินใหม่หลังแก้ไข",
   "Settings.AccessToken.Label": "โทเค็นการเข้าถึง",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "อนุญาตคำขอข้ามต้นทาง",
   "Settings.EnableCors.Desc": "ปิดโดยค่าเริ่มต้น เปิดเฉพาะเมื่อเรียก API จากหน้าเว็บอื่น",
   "Settings.MaxWebSocketClients.Label": "จำนวนไคลเอนต์ WebSocket สูงสุด",
-  "Settings.MaxWebSocketClients.Desc": "การเชื่อมต่อใหม่ที่เกินขีดจำกัดนี้จะถูกปฏิเสธ (503) ช่วง 1–32"
+  "Settings.MaxWebSocketClients.Desc": "การเชื่อมต่อใหม่ที่เกินขีดจำกัดนี้จะถูกปฏิเสธ (503) ช่วง 1–32",
+  "Settings.PositionOffsetMs.Label": "ปรับละเอียดออฟเซ็ตเนื้อเพลง (ms)",
+  "Settings.PositionOffsetMs.Desc": "ค่าเริ่มต้น 0. ปรับด้วยมือเพิ่มจากออฟเซ็ตอัตโนมัติตามโปรแกรมเล่น: ค่าบวก = เนื้อเพลงเร็วขึ้น, ค่าลบ = ช้าลง, ช่วง -2000 ถึง 2000",
+  "Settings.UseSourceProfile.Label": "ออฟเซ็ตอัตโนมัติตามโปรแกรมเล่น",
+  "Settings.UseSourceProfile.Desc": "เปิดเป็นค่าเริ่มต้น ใช้ค่าออฟเซ็ตในตัวตามโปรแกรมเล่น (Apple Music +1000 ms, NetEase +275 ms, อื่น ๆ 0) เหมือน BetterLyrics โดยการปรับด้วยมือจะบวกเพิ่ม",
+  "Settings.PositionFollowThresholdMs.Label": "เกณฑ์การติดตามตำแหน่ง (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "ค่าเริ่มต้น 400 หากส่วนต่างน้อยกว่านี้จะไม่ติดตามตำแหน่งที่โปรแกรมเล่นรายงาน แต่เดินเวลาภายในแทน เพื่อไม่ให้การรายงานแบบควอนไทซ์ (~1 วินาที) ถูกมองเป็นตำแหน่งจริง 0 = ติดตามเสมอ"
 }

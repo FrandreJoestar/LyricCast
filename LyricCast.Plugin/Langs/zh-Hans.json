@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "HTTP / WebSocket 端口",
   "Settings.Port.Desc": "局域网访问端口，范围 1–65535，默认 41234。修改后需重新启用插件。",
   "Settings.AccessToken.Label": "访问令牌",
@@ -7,6 +7,12 @@
   "Settings.EnableCors.Desc": "默认关闭。仅在需要从其他网页调用接口时开启。",
   "Settings.MaxWebSocketClients.Label": "最大 WebSocket 客户端数",
   "Settings.MaxWebSocketClients.Desc": "超过该数量后新连接会被拒绝（503），范围 1–32。",
+  "Settings.PositionOffsetMs.Label": "歌词偏移微调（毫秒）",
+  "Settings.PositionOffsetMs.Desc": "默认 0。在「按播放器自动偏移」的基础上再手动微调：正值 = 歌词提前，负值 = 延后，范围 -2000–2000。",
+  "Settings.UseSourceProfile.Label": "按播放器自动偏移",
+  "Settings.UseSourceProfile.Desc": "默认开启。按当前播放器套用内置偏移（Apple Music +1000ms、网易云 +275ms、其它 0），参照 BetterLyrics。手动偏移会叠加在这之上。",
+  "Settings.PositionFollowThresholdMs.Label": "位置跟随阈值（毫秒）",
+  "Settings.PositionFollowThresholdMs.Desc": "默认 400。偏差小于该值时不再跟随播放器上报的位置，改为本地自由运行，可避免把播放器约每秒一次的量化上报当成真实位置。0 = 总是跟随。",
   "Settings.Pairing.Label": "设备配对",
   "Settings.Pairing.Desc": "在电脑上打开配对页面，查看当前配对码并管理已配对设备。",
   "Settings.Pairing.Button": "打开配对页面"

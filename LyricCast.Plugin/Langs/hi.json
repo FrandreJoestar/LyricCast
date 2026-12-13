@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "HTTP / WebSocket पोर्ट",
   "Settings.Port.Desc": "LAN एक्सेस पोर्ट (1–65535)। डिफ़ॉल्ट 41234। बदलने के बाद प्लगइन को फिर से सक्षम करें।",
   "Settings.AccessToken.Label": "एक्सेस टोकन",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "क्रॉस-ओरिजिन अनुरोध अनुमत करें",
   "Settings.EnableCors.Desc": "डिफ़ॉल्ट रूप से बंद। केवल किसी दूसरे वेब पेज से API कॉल करते समय सक्षम करें।",
   "Settings.MaxWebSocketClients.Label": "अधिकतम WebSocket क्लाइंट",
-  "Settings.MaxWebSocketClients.Desc": "इस सीमा से अधिक नए कनेक्शन 503 के साथ अस्वीकार किए जाते हैं। सीमा 1–32।"
+  "Settings.MaxWebSocketClients.Desc": "इस सीमा से अधिक नए कनेक्शन 503 के साथ अस्वीकार किए जाते हैं। सीमा 1–32।",
+  "Settings.PositionOffsetMs.Label": "गीत ऑफ़सेट बारीक समायोजन (मि.से.)",
+  "Settings.PositionOffsetMs.Desc": "डिफ़ॉल्ट 0. प्लेयर-आधारित स्वतः ऑफ़सेट के ऊपर अतिरिक्त मैनुअल सुधार: धनात्मक = गीत पहले, ऋणात्मक = बाद में, सीमा -2000 से 2000.",
+  "Settings.UseSourceProfile.Label": "प्लेयर के अनुसार स्वतः ऑफ़सेट",
+  "Settings.UseSourceProfile.Desc": "डिफ़ॉल्ट रूप से चालू. वर्तमान प्लेयर के अनुसार अंतर्निहित ऑफ़सेट लागू करता है (Apple Music +1000 ms, NetEase +275 ms, अन्य 0), BetterLyrics की तरह. मैनुअल सुधार इसके ऊपर जुड़ता है.",
+  "Settings.PositionFollowThresholdMs.Label": "स्थिति अनुसरण सीमा (मि.से.)",
+  "Settings.PositionFollowThresholdMs.Desc": "डिफ़ॉल्ट 400. इस अंतर से कम होने पर प्लगइन प्लेयर की बताई स्थिति का अनुसरण नहीं करता और स्थानीय रूप से चलता है, ताकि ~1 सेकंड का परिमाणित रिपोर्ट वास्तविक स्थिति न माना जाए. 0 = हमेशा अनुसरण."
 }

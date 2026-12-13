@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "HTTP / WebSocket 連接埠",
   "Settings.Port.Desc": "區域網路存取連接埠，範圍 1–65535，預設 41234。修改後需重新啟用外掛。",
   "Settings.AccessToken.Label": "存取權杖",
@@ -7,6 +7,12 @@
   "Settings.EnableCors.Desc": "預設關閉。僅在需要從其他網頁呼叫介面時開啟。",
   "Settings.MaxWebSocketClients.Label": "最大 WebSocket 用戶端數",
   "Settings.MaxWebSocketClients.Desc": "超過此數量後新連線會被拒絕（503），範圍 1–32。",
+  "Settings.PositionOffsetMs.Label": "歌詞偏移微調（毫秒）",
+  "Settings.PositionOffsetMs.Desc": "預設 0。在「依播放器自動偏移」的基礎上再手動微調：正值 = 歌詞提前，負值 = 延後，範圍 -2000–2000。",
+  "Settings.UseSourceProfile.Label": "依播放器自動偏移",
+  "Settings.UseSourceProfile.Desc": "預設開啟。依目前播放器套用內建偏移（Apple Music +1000ms、網易雲 +275ms、其它 0），參照 BetterLyrics。手動偏移會疊加在其上。",
+  "Settings.PositionFollowThresholdMs.Label": "位置跟隨閾值（毫秒）",
+  "Settings.PositionFollowThresholdMs.Desc": "預設 400。偏差小於該值時不再跟隨播放器上報的位置，改為本機自由執行，可避免把播放器約每秒一次的量化上報當成真實位置。0 = 總是跟隨。",
   "Settings.Pairing.Label": "裝置配對",
   "Settings.Pairing.Desc": "在電腦上開啟配對頁面，查看目前配對碼並管理已配對裝置。",
   "Settings.Pairing.Button": "開啟配對頁面"

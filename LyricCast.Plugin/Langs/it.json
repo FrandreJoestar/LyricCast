@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "Porta HTTP / WebSocket",
   "Settings.Port.Desc": "Porta di accesso LAN (1–65535). Predefinita 41234. Riattiva il plugin dopo la modifica.",
   "Settings.AccessToken.Label": "Token di accesso",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "Consenti richieste cross-origin",
   "Settings.EnableCors.Desc": "Disattivato per impostazione predefinita. Attivalo solo per chiamare l'API da un'altra pagina web.",
   "Settings.MaxWebSocketClients.Label": "Numero massimo di client WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "Le nuove connessioni oltre questo limite vengono rifiutate con 503. Intervallo 1–32."
+  "Settings.MaxWebSocketClients.Desc": "Le nuove connessioni oltre questo limite vengono rifiutate con 503. Intervallo 1–32.",
+  "Settings.PositionOffsetMs.Label": "Regolazione fine dell'offset dei testi (ms)",
+  "Settings.PositionOffsetMs.Desc": "Valore predefinito 0. Correzione manuale aggiunta all'offset automatico per lettore: positivo = testi in anticipo, negativo = in ritardo, intervallo -2000–2000.",
+  "Settings.UseSourceProfile.Label": "Offset automatico per lettore",
+  "Settings.UseSourceProfile.Desc": "Attivo per impostazione predefinita. Applica gli offset integrati per lettore (Apple Music +1000 ms, NetEase +275 ms, altri 0), come BetterLyrics. La correzione manuale viene aggiunta sopra.",
+  "Settings.PositionFollowThresholdMs.Label": "Soglia di inseguimento della posizione (ms)",
+  "Settings.PositionFollowThresholdMs.Desc": "Valore predefinito 400. Sotto questa differenza il plugin non segue la posizione riportata e procede localmente; così il report quantizzato (~1 s) non viene scambiato per la posizione reale. 0 = segui sempre."
 }

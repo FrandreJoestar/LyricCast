@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "HTTP / WebSocket ポート",
   "Settings.Port.Desc": "LAN アクセスポート（1–65535）。既定値は 41234。変更後はプラグインを再度有効にしてください。",
   "Settings.AccessToken.Label": "アクセストークン",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "クロスオリジンアクセスを許可",
   "Settings.EnableCors.Desc": "既定ではオフ。他の Web ページから API を呼ぶ場合のみ有効にしてください。",
   "Settings.MaxWebSocketClients.Label": "WebSocket クライアントの最大数",
-  "Settings.MaxWebSocketClients.Desc": "この数を超える新規接続は 503 で拒否されます。範囲は 1–32。"
+  "Settings.MaxWebSocketClients.Desc": "この数を超える新規接続は 503 で拒否されます。範囲は 1–32。",
+  "Settings.PositionOffsetMs.Label": "歌詞オフセット微調整（ミリ秒）",
+  "Settings.PositionOffsetMs.Desc": "既定値 0。「プレイヤー別の自動オフセット」に上乗せする手動調整です。正 = 歌詞が早く、負 = 遅く、範囲 -2000〜2000。",
+  "Settings.UseSourceProfile.Label": "プレイヤー別に自動オフセット",
+  "Settings.UseSourceProfile.Desc": "既定で有効。現在のプレイヤーに応じて内蔵オフセットを適用します（Apple Music +1000ms、NetEase +275ms、その他 0）。BetterLyrics と同じ方式です。手動オフセットはこれに加算されます。",
+  "Settings.PositionFollowThresholdMs.Label": "位置追従しきい値（ミリ秒）",
+  "Settings.PositionFollowThresholdMs.Desc": "既定値 400。偏差がこの値未満のときはプレイヤーの報告位置に追従せず、ローカルで自由進行します。約 1 秒ごとの量子化された報告を実位置と誤認するのを防ぎます。0 = 常に追従。"
 }

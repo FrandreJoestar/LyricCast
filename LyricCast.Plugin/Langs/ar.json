@@ -1,4 +1,4 @@
-{
+﻿{
   "Settings.Port.Label": "منفذ HTTP / WebSocket",
   "Settings.Port.Desc": "منفذ الوصول إلى الشبكة المحلية (1–65535). الافتراضي 41234. أعد تمكين الإضافة بعد التغيير.",
   "Settings.AccessToken.Label": "رمز الوصول",
@@ -6,5 +6,11 @@
   "Settings.EnableCors.Label": "السماح بطلبات المصادر المتقاطعة",
   "Settings.EnableCors.Desc": "معطّل افتراضيًا. فعّله فقط عند استدعاء الواجهة من صفحة ويب أخرى.",
   "Settings.MaxWebSocketClients.Label": "الحد الأقصى لعملاء WebSocket",
-  "Settings.MaxWebSocketClients.Desc": "تُرفض الاتصالات الجديدة فوق هذا الحد بالرمز 503. النطاق 1–32."
+  "Settings.MaxWebSocketClients.Desc": "تُرفض الاتصالات الجديدة فوق هذا الحد بالرمز 503. النطاق 1–32.",
+  "Settings.PositionOffsetMs.Label": "ضبط دقيق لإزاحة الكلمات (مللي ثانية)",
+  "Settings.PositionOffsetMs.Desc": "القيمة الافتراضية 0. تصحيح يدوي يُضاف إلى الإزاحة التلقائية حسب المشغّل: القيمة الموجبة = كلمات أبكر، السالبة = أبطأ، النطاق -2000 إلى 2000.",
+  "Settings.UseSourceProfile.Label": "إزاحة تلقائية حسب المشغّل",
+  "Settings.UseSourceProfile.Desc": "مُفعّل افتراضيًا. يطبّق إزاحات مدمجة حسب المشغّل (Apple Music ‎+1000 مللي ثانية، NetEase ‎+275 مللي ثانية، غيرها 0) مثل BetterLyrics. يُضاف التصحيح اليدوي فوقها.",
+  "Settings.PositionFollowThresholdMs.Label": "عتبة تتبّع الموضع (مللي ثانية)",
+  "Settings.PositionFollowThresholdMs.Desc": "القيمة الافتراضية 400. إذا كان الفرق أقل من ذلك لا يتبع الإضافة الموضع الذي يبلّغ عنه المشغّل بل يمضي محليًا، حتى لا يُعامَل التبلّغ المُكمَّم (نحو ثانية) كموضع حقيقي. 0 = التتبّع دائمًا."
 }
