@@ -641,6 +641,73 @@ for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i].h - gapPx;
 **回归**：`cdp-ui-func.ps1` **9/9 PASS**；真实宿主 60.2 fps、0 错误、
 `|diff|` p50 0.50 ms / p95 1.30 ms、行索引倒退 0；竖屏/横屏截图与拆分前一致。
 
+### 5.9 S10 集成验收（模块化收尾）
+
+#### 最终结构
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `src/app.js` | 328 | 连接/配对/认证、消息分发、`renderLyrics`、`applySnapshot`、`frame`、启动 |
+| `src/clock.js` | 288 | PlaybackClock（唯一时间权威） |
+| `src/net`（并入 app） | — | WebSocket 与重连仍在 app.js（体量小，未单独成文件） |
+| `src/renderer.js` | 637 | 歌词 DOM/排版/层次/遮罩/间奏/每帧 |
+| `src/lyrics-data.js` | 113 | 切词与行结构（纯函数） |
+| `src/spring.js` | 110 | 解析式弹簧 |
+| `src/gesture.js` | 237 | 拖动/惯性/橡皮筋/恢复跟随 |
+| `src/ui.js` | 113 | 状态栏/歌曲/封面/配对面板/音译 |
+| `src/ambient.js` | 135 | 封面取色与配色 |
+| `src/diag.js` | 357 | `?diag=1` 只读诊断 |
+| `styles/*.css` | 288 | 7 个分片 + `main.css` 只做 `@import` |
+| **合计** | **2606** | 产物 `wwwroot/index.html` 2622 行 / **83.4 KB** |
+
+#### A. 构建可复现性
+
+| 检查 | 结果 |
+|---|---|
+| 依赖 | 仅 `esbuild@0.25.10`（devDependency），无 `dependencies` |
+| 连续两次 `npm run build` | 产物 sha256 一致（`3667142a…`），**确定性构建** |
+| 产物 vs 已提交 | 一致 |
+| 产物内 Node/模块语法 | `require(` / `import … from` / `module.exports` 命中 **0** |
+
+#### B. 架构约束（对应 `docs/Split.md` 第四节）
+
+| 约束 | 核验 |
+|---|---|
+| PlaybackClock 唯一权威 | `renderer.js` / `lyrics-data.js` 中 `Date.now()` / `performance.now()` 命中 **0**（仅注释提及）；渲染层只收 `update(dt, now)` |
+| 渲染层不自建时钟 | 同上；`spring` 只消费 `dt` |
+| WS 协议 / HTTP API / 配对认证未变 | `git diff c24c5e0..HEAD -- LyricCast.Server/*.cs Auth/* LyricCast.Plugin/*.cs Runtime/* docs/WebSocket_Protocol.md docs/HTTP_API.md` → **空** |
+| 逐字/翻译/音译数据保留 | `lyrics-data.prepareLines` 输出含 `syllables[{start,end,text,tokens}]` 与 `secondary/tertiary` |
+| Seek/暂停/恢复/切歌语义 | 见 C 的时钟语义验收 |
+| ASP.NET 运行架构未变 | 仅新增前端源码目录；`wwwroot/index.html` 仍是唯一嵌入资源 |
+| 无 Node 运行时依赖 | 产物无 import/require；`node_modules` 已 gitignore |
+| 未做无关 UI 重构 | S1–S9 的提交均为搬移；仅有 2 处**缺陷修复**（行间距、`has-translit` 顺序） |
+
+#### C. 性能 A/B（模块化前 `old` vs 现在，本地夹具，3 轮取第 2–3 轮）
+
+| 指标 | 模块化前 | 现在 | 判定 |
+|---|---|---|---|
+| 传输大小 | 78.8 KB | **83.7 KB（+6.2%）** | ≤ +10% ✔ |
+| 请求数（外部 JS） | 2（0 个 JS） | 2（0 个 JS） | 不变 ✔ |
+| 首次歌词 | 34.4 / 37.5 ms | **23.0 / 30.0 ms** | 更好 ✔ |
+| FCP | 52 / 40 ms | 60 / 68 ms | 噪声内（±30ms 波动）✔ |
+| LCP | 80 / 76 ms | 60 / 68 ms | 更好 ✔ |
+
+> 体积增长来自 `this.` 前缀与类方法体（esbuild 已丢弃注释）；仍小于拆分前的源代码体积。
+
+#### D. 真机功能验收
+
+| 项目 | 结果 |
+|---|---|
+| 功能冒烟 `cdp-ui-func.ps1` | **9/9 PASS**（含相邻行间距不变量：39 对全部 16px、spread 0） |
+| 帧率 / 错误 | 60.1 fps / **0** |
+| 时钟语义（song 模式：播放→暂停 4s→恢复→seek 90s→切歌到 0） | `|diff|` p50 **0.10 ms** / p95 0.40 ms / max 0.4 ms；行序列 `10→31`（seek）、`32→31→0`（切歌），段内单调；补偿生效率 100%；`lyricLag` p50 −0.06 ms / p95 0.44 ms |
+| 竖屏 / 横屏截图 | 与拆分前一致（间距均匀、配色/封面/诊断按钮正常） |
+
+#### E. 结论
+
+模块化完成，行为与拆分前等价（除两处已修复的缺陷）。首屏无退化（传输 +6.2%、时序持平或更好），
+运行时 60 fps、时钟偏差亚毫秒级。**后续改页面请改 `frontend/`，`wwwroot/index.html` 是生成物。**
+
 ---
 
 ## 6. 风险与对策

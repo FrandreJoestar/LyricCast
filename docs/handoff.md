@@ -247,8 +247,16 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   `src/ui.js`（113 行，状态栏/歌曲/封面/配对面板/音译）、`src/diag.js`（357 行，`?diag=1`，
   未开启返回 null）。renderer 新增 `lineMeta()`，诊断不再直接读 `lines`/`activeIndex`。
   app.js **858 → 328 行**。回归：cdp-ui-func 9/9、60.1fps、`|diff|` p50 0.40ms、0 倒退。
-- 后续 S9（CSS 拆分）、S10（集成验收）见
-  `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
+- **S9 已完成**：CSS 拆为 `styles/{tokens,base,ambient,layout,lyrics,pairing,responsive}.css`，
+  `main.css` 只做 `@import`；产物 `<style>` 去注释压空白后**逐字节一致（9163 = 9163）**。
+- **S10 已完成（模块化收尾）**：
+  - 结构：`src/` 9 个文件 + `styles/` 8 个文件，共 2606 行；产物 2622 行 / 83.4 KB
+  - 构建：仅 `esbuild@0.25.10`（dev），连续两次构建 sha256 一致；产物无 import/require
+  - 约束：`renderer/lyrics-data` 无 `Date.now/performance.now`；`git diff c24c5e0..HEAD`
+    未触及 `LyricCast.Server/*.cs`、`Auth/*`、插件逻辑、协议文档
+  - 性能 A/B：传输 78.8 → 83.7 KB（+6.2%，阈值 +10%）；请求数不变；首次歌词 34.4/37.5 → 23.0/30.0 ms
+  - 真机：9/9 冒烟、60.1fps、0 错误、`|diff|` p50 0.10ms、seek/切歌行序列符合预期
+  - **改页面请改 `LyricCast.Server/frontend/`，`wwwroot/index.html` 是构建产物**
 
 ---
 
