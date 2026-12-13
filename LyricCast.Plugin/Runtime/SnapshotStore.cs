@@ -37,11 +37,21 @@ namespace LyricCast.Plugin.Runtime
         /// <summary>超过该幅度的位置变化视为 Seek（其余按插值漂移处理）。</summary>
         private const double SeekBandMs = 1500;
 
+        /// <summary>诊断用：每忽略 60 次跟随机会打印一次偏差（约 1 分钟一条），便于观察播放器的量化相位。</summary>
+        private int _ignoredFollows;
+
         /// <summary>
         /// 播放位置补偿（毫秒，正值 = 歌词提前）。用于抵消播放器 SMTC 上报位置的滞后
         /// （网易云实测固定偏晚）。每次 Rebuild 实时读取，改设置后无需重启插件。
         /// </summary>
         public Func<int>? PositionOffsetProvider { get; set; }
+
+        /// <summary>
+        /// 位置跟随阈值（毫秒）。|宿主 − 本地预测| 小于它是自由运行、不跟随。
+        /// 播放器的 SMTC 位置是 ~1s 的量化快照；连续跟随会把量化相位当成真实位置，
+        /// 表现为歌词恒定偏晚约半个刷新周期（宿主的歌词视图同样采用「阈值内忽略」）。
+        /// </summary>
+        public Func<int>? PositionFollowThresholdProvider { get; set; }
 
         private long _version;
 
@@ -165,6 +175,7 @@ namespace LyricCast.Plugin.Runtime
             _hostPositionMs = hostPositionMs;
             var delta = hostPositionMs - predicted;
 
+
             // 2) 真 Seek（大幅跳转）：一步到位，由 BroadcastProgress 转成 playback 硬重锚
             if (Math.Abs(delta) >= SeekBandMs)
             {
@@ -180,21 +191,28 @@ namespace LyricCast.Plugin.Runtime
                 return (hostPositionMs, now);
             }
 
-            // 4) 基本一致：直接采用（消除抖动）
-            if (Math.Abs(delta) < 40)
+            // 4) 阈值内：不跟随，继续本地自由运行
+            //    播放器的 SMTC 时间线是稀疏采样（实测 MediaPlayer 约 10s 一次、网易云约 1s），
+            //    值本身准确但带量化相位；每条都去跟随会把相位当成真实位置。
+            //    宿主的歌词视图同样采用「自由运行 + 阈值内忽略」（非 Apple Music 默认 300ms）。
+            var followThreshold = PositionFollowThresholdProvider?.Invoke() ?? 400;
+
+            if (Math.Abs(delta) < followThreshold)
             {
-                return (hostPositionMs, now);
+                if (++_ignoredFollows % 60 == 0)
+                {
+                    _log($"[pos] 忽略跟随 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0}");
+                }
+
+                return (Math.Max(0, predicted), now);
             }
 
-            // 5) 中等偏差：按比例收敛，避免一次性跳变被用户看见
+            // 5) 超出阈值：确实漂了（或漏判的中等 Seek），按比例平滑收敛
             var step = delta * 0.45;
             if (step > 150) step = 150;
             if (step < -150) step = -150;
 
-            if (Math.Abs(delta) >= 100)
-            {
-                _log($"[pos] 收敛 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0} 本次={step:F0}");
-            }
+            _log($"[pos] 纠偏 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0} 本次={step:F0}");
 
             return (Math.Max(0, predicted + step), now);
         }

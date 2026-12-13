@@ -88,6 +88,30 @@ namespace LyricCast.Plugin
             set => Set(value is >= MinPositionOffsetMs and <= MaxPositionOffsetMs ? value : 0);
         }
 
+        /// <summary>
+        /// 位置跟随阈值（毫秒）。|宿主位置 − 本地预测| 小于该值时**不跟随**，继续自由运行。
+        ///
+        /// 播放器的 SMTC 时间线是 ~1s 一次的量化快照（值对应刷新时刻）。若每条消息都去跟随，
+        /// 就会把量化相位当成真实位置，表现为歌词恒定偏晚约半个刷新周期。
+        /// 宿主自己的歌词视图正是「自由运行 + 阈值内忽略」（非 Apple Music 默认 300ms），
+        /// 这里默认 400ms；设为 0 则恢复旧的「总是跟随」行为。
+        /// </summary>
+        public const int MinFollowThresholdMs = 0;
+        public const int MaxFollowThresholdMs = 3000;
+
+        [Display(Name = "位置跟随阈值（毫秒）",
+            Description = "默认 400。小于该偏差时不跟随播放器上报的位置，改为本地自由运行；"
+                        + "可避免把播放器的量化上报（约每 1 秒一次）当成真实位置而导致的恒定偏晚。0 = 总是跟随。")]
+        public int PositionFollowThresholdMs
+        {
+            get
+            {
+                var value = ReadSetting("PositionFollowThresholdMs", 400);
+                return value is >= MinFollowThresholdMs and <= MaxFollowThresholdMs ? value : 400;
+            }
+            set => Set(value is >= MinFollowThresholdMs and <= MaxFollowThresholdMs ? value : 400);
+        }
+
         private T ReadSetting<T>(string key, T fallback)
         {
             try

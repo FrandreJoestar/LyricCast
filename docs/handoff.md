@@ -170,8 +170,13 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 - 新增本地 UI 夹具 `Tools/PlaybackClockDiagnostics/ui-harness.mjs`（假 WS 服务，全逐字 + 长间奏），
   配合 `cdp-ui-shot.ps1 -Url ...` 可在不依赖宿主的情况下验证渲染层
 - 修 `LOOKAHEAD_MS` 误用于当前行（每次换行提前 80ms）与空档中行尾停半亮
-- 新增插件设置 **`PositionOffsetMs`**（−2000…2000，正值=提前，立即生效）：抵消播放器 SMTC
-  上报滞后（网易云实测固定偏晚）。服务端统一应用，所有设备共享；客户端 `trimMs` 仍可叠加微调
+- 新增插件设置 **`PositionOffsetMs`**（−2000…2000，正值=提前，立即生效）：手动兜底偏移，
+  服务端统一应用，所有设备共享；客户端 `trimMs` 可叠加
+- 新增插件设置 **`PositionFollowThresholdMs`**（默认 400，0=总是跟随）：阈值内**自由运行**、
+  只在大偏差时纠偏。原因是宿主（BetterLyrics）自己的歌词视图就是「自由运行 + 阈值内忽略」
+  （非 Apple Music 默认 300ms）；实测 MediaPlayer 的 `CurrentPosition` 约 **10s 才更新一次**
+  且与 1× 自由运行的偏差 **≤21ms**，所以「持续跟随上报值」既无必要也会引入量化相位偏差。
+  仍待真机（网易云）以 `trim=0` 复测确认是否还需要手动偏移
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 

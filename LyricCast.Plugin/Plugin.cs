@@ -55,6 +55,8 @@ namespace LyricCast.Plugin
                 ["Settings.MaxWebSocketClients.Desc"] = "New connections beyond this limit are rejected with 503. Range 1–32.",
                 ["Settings.PositionOffsetMs.Label"] = "Lyric offset (ms)",
                 ["Settings.PositionOffsetMs.Desc"] = "Positive = lyrics earlier, negative = later, range -2000 to 2000. Compensates players that report a lagging position (e.g. NetEase Cloud Music). Takes effect immediately.",
+                ["Settings.PositionFollowThresholdMs.Label"] = "Position follow threshold (ms)",
+                ["Settings.PositionFollowThresholdMs.Desc"] = "Default 400. Below this deviation the plugin free-runs instead of following the player's reported position. Player timelines are quantized (~1 s), so following them constant-shifts lyrics later by about half a tick. 0 = always follow.",
                 ["Settings.Pairing.Label"] = "Device pairing",
                 ["Settings.Pairing.Desc"] = "Open the pairing page on this PC to view the current code and manage paired devices.",
                 ["Settings.Pairing.Button"] = "Open pairing page",
@@ -92,6 +94,11 @@ namespace LyricCast.Plugin
                 [nameof(Config.PositionOffsetMs)] = SettingBuilder.Number(
                     type.GetProperty(nameof(Config.PositionOffsetMs))!, loc, Config.PositionOffsetMs,
                     Config.MinPositionOffsetMs, Config.MaxPositionOffsetMs, 10),
+
+                // 位置跟随阈值：阈值内自由运行（对齐宿主歌词视图的策略）
+                [nameof(Config.PositionFollowThresholdMs)] = SettingBuilder.Number(
+                    type.GetProperty(nameof(Config.PositionFollowThresholdMs))!, loc, Config.PositionFollowThresholdMs,
+                    Config.MinFollowThresholdMs, Config.MaxFollowThresholdMs, 50),
 
                 // 配对管理页入口：设置页无法动态刷新，所以这里只放静态说明 + Action。
                 ["OpenPairingPage"] = new ActionSettingDef

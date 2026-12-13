@@ -493,6 +493,71 @@ node analyze-diag.mjs lyriccast-diag-XXXX.csv
 
 ---
 
+## 12.9 第六轮：改为「自由运行 + 阈值内忽略」（对齐宿主策略）
+
+### 为什么改
+
+用户提出一个关键反问：**BetterLyrics 自己的歌词显示不延迟，为什么只有我们的插件延迟？**
+
+读宿主源码（`NowPlayingCanvas.xaml.cs` / `MediaSourceProviderInfo.cs`）后确认：**差异在策略，不在数据源**。
+
+```csharp
+// 宿主每帧自己往前走
+private void UpdatePlaybackState(TimeSpan elapsedTime)
+    => if (CurrentIsPlaying) ApplySongPosition(_songPosition + elapsedTime);
+
+// 收到权威位置：只有偏差超过阈值才对齐，否则忽略
+public void Receive(CurrentPositionChangedMessage m) {
+    var diff = Math.Abs(_songPosition.TotalMilliseconds - m.Value.TotalMilliseconds);
+    var th = CurrentMediaSourceProviderInfo?.TimelineSyncThreshold ?? 0;
+    if (diff >= th) ApplySongPosition(m.Value);
+}
+```
+
+| 播放器 | `TimelineSyncThreshold` | `PositionOffset` |
+|---|---|---|
+| Apple Music | 1000 ms | 1000 ms |
+| 其它（含网易云） | **300 ms** | 0 |
+
+即宿主的歌词进度是**自由运行的 1× 时钟**，上报值只做粗校准。而我们原来的实现是
+「宿主给新值就采纳 / 中等偏差 45% 收敛」，等于**持续跟随**上报值。
+
+### 本轮实测（重要）
+
+在宿主里加临时埋点，记录每次 `CurrentPosition` **变化**时的 `宿主 − 我们预测`：
+
+| 观察 | 结果 |
+|---|---|
+| MediaPlayer（`MediaSessionProbe`）30 秒内的位置变化次数 | **3 次**（约每 10 秒一次） |
+| 每次变化的偏差 | **≤ 21 ms**（`-21 / 0 / 0`），其余为 seek/切歌 |
+
+结论：
+1. **宿主上报的位置本身是准确的**（与 1× 自由运行吻合），之前的「网易云上报滞后」表述不准确；
+2. 真正的特点是**采样极稀疏**（MediaPlayer ~10s，网易云据观测 ~1s）——所以必须自由运行；
+3. 我们无法在本地用 MediaPlayer 复现用户实测的 470ms（它的时间线比网易云稀疏得多），
+   该项仍需真机判定。
+
+### 已实施
+
+| 项 | 内容 |
+|---|---|
+| 新设置 | `PositionFollowThresholdMs`（默认 **400**，范围 0–3000，步进 50；**0 = 恢复旧的总是跟随**） |
+| 策略 | `|宿主 − 预测| < 阈值` → **不跟随**，继续自由运行；`≥ 阈值` → 按 45% 平滑纠偏；`≥1500` → 按 seek 一步重锚 |
+| 保留 | 切歌后前 3 条硬对齐、暂停冻结在自身位置、`PositionOffsetMs` 手动兜底 |
+| 日志 | `[pos] 忽略跟随` 每 60 次打印一条（约 1 分钟，用于观察量化相位）；`[pos] 纠偏` 仅在真正纠偏时打印 |
+
+**回归（MediaPlayer，60s）**：`|diff|` p50 **0.30 ms** / p95 0.70 ms / max 1.3 ms；
+校准步长 −0.1…+0.4 ms；行索引倒退 0；`[pos]` 仅出现 1 次 seek 重锚与 1 条 `忽略跟随(偏差=3ms)`。
+
+### 仍待真机确认
+
+用户此前实测需要 **+470ms** 手动手前移，但该测量早于几项修复（80ms 的 `LOOKAHEAD` 误用、
+行间距公式、`has-translit` 顺序）。**请把客户端 `trim` 复位为 0 后重新判断**：
+
+- 若已对齐 → 说明之前是上述缺陷叠加，无需偏移；
+- 若仍需固定偏移 → 用 `PositionOffsetMs`（服务端、所有设备共享）而不是每台设备调 trim；
+- 若偏差随时间增长 → 不是本次的问题，需要另做长窗口速率测量。
+
 ## 13. 遗留问题
 
 1. 本次为普通 LRC 整行高亮路径；QRC 逐字回弹需用命中 QRC 的曲目复测（机理相同：音节 `--p` 与行索引同源 `nowMs()`）。
