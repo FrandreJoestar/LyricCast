@@ -182,6 +182,11 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 - 顺带修复：`PositionOffsetMs` 原先会被 `ResolvePosition` 的跟随判定当成漂移逐步纠回
   （`_current.PositionMs` 含偏移 → `predicted` 也含偏移）。现在比较统一在「宿主坐标系」，
   偏移只在 `Rebuild` 出口叠加一次
+- **播放器档案表**（`Runtime/SourceProfile.cs`，参照宿主）：Apple Music +1000ms、
+  网易云家族 +275ms、其它 0；设置 `UseSourceProfile` 默认开、`PositionOffsetMs` 变为
+  叠加其上的手动微调；实际跟随阈值 = `PositionFollowThresholdMs + |档案偏移|`。
+  识别实时生效（读 `CurrentMediaSourceProviderInfo.Provider` + 宿主的 `PlayerIdHelper`），
+  **未改协议**。日志：`[pos] 播放器档案 <name> offset=<n>ms`
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 

@@ -55,6 +55,8 @@ namespace LyricCast.Plugin
                 ["Settings.MaxWebSocketClients.Desc"] = "New connections beyond this limit are rejected with 503. Range 1–32.",
                 ["Settings.PositionOffsetMs.Label"] = "Lyric offset (ms)",
                 ["Settings.PositionOffsetMs.Desc"] = "Positive = lyrics earlier, negative = later, range -2000 to 2000. Compensates players that report a lagging position (e.g. NetEase Cloud Music). Takes effect immediately.",
+                ["Settings.UseSourceProfile.Label"] = "Auto offset by player",
+                ["Settings.UseSourceProfile.Desc"] = "On by default. Applies built-in per-player offsets (Apple Music +1000 ms, NetEase +275 ms, others 0), mirroring BetterLyrics. The manual lyric offset is added on top.",
                 ["Settings.PositionFollowThresholdMs.Label"] = "Position follow threshold (ms)",
                 ["Settings.PositionFollowThresholdMs.Desc"] = "Default 400. Below this deviation the plugin free-runs instead of following the player's reported position. Player timelines are quantized (~1 s), so following them constant-shifts lyrics later by about half a tick. 0 = always follow.",
                 ["Settings.Pairing.Label"] = "Device pairing",
@@ -94,6 +96,10 @@ namespace LyricCast.Plugin
                 [nameof(Config.PositionOffsetMs)] = SettingBuilder.Number(
                     type.GetProperty(nameof(Config.PositionOffsetMs))!, loc, Config.PositionOffsetMs,
                     Config.MinPositionOffsetMs, Config.MaxPositionOffsetMs, 10),
+
+                // 按播放器自动偏移（参照宿主对 Apple Music 的处理）
+                [nameof(Config.UseSourceProfile)] = SettingBuilder.Bool(
+                    type.GetProperty(nameof(Config.UseSourceProfile))!, loc, Config.UseSourceProfile),
 
                 // 位置跟随阈值：阈值内自由运行（对齐宿主歌词视图的策略）
                 [nameof(Config.PositionFollowThresholdMs)] = SettingBuilder.Number(

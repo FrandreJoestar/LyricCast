@@ -89,6 +89,19 @@ namespace LyricCast.Plugin
         }
 
         /// <summary>
+        /// 是否按「播放器档案」自动套用默认偏移：
+        /// Apple Music +1000ms、网易云家族 +275ms（实测）、其它 0。
+        /// </summary>
+        [Display(Name = "按播放器自动偏移",
+            Description = "默认开启。按当前播放器套用内置默认偏移（Apple Music +1000ms、网易云 +275ms、其它 0），"
+                        + "参照宿主 BetterLyrics 的做法。手动「歌词偏移」会叠加在这之上。")]
+        public bool UseSourceProfile
+        {
+            get => ReadSetting("UseSourceProfile", true);
+            set => Set(value);
+        }
+
+        /// <summary>
         /// 位置跟随阈值（毫秒）。|宿主位置 − 本地预测| 小于该值时**不跟随**，继续自由运行。
         ///
         /// 播放器的 SMTC 时间线是 ~1s 一次的量化快照（值对应刷新时刻）。若每条消息都去跟随，

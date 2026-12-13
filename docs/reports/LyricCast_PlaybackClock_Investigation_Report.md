@@ -578,6 +578,36 @@ public void Receive(CurrentPositionChangedMessage m) {
 | 其它播放器 | 默认 0；如观感偏晚，用同法测一个值 |
 | 想完全自动 | 需要把 SMTC 会话/应用标识加进 DTO（协议增量），再维护「网易云 = +275」之类的默认表（宿主对 Apple Music 就是这么做的：1000ms 阈值 + 1000ms 偏移） |
 
+### 播放器档案表（参照宿主）
+
+宿主对 Apple Music 硬编码 `TimelineSyncThreshold=1000 / PositionOffset=1000`，其它 300/0。
+我们沿用同一思路，并补上网易云的实测值。**不需要改协议**——插件可以直接读
+`IGsmtcService.CurrentMediaSourceProviderInfo.Provider`，用宿主的 `PlayerIdHelper` 分类。
+
+| 播放源（`PlayerIdHelper`） | 默认偏移 | 备注 |
+|---|---|---|
+| Apple Music | **+1000 ms** | 与宿主一致 |
+| 网易云家族（`cloudmusic.exe` / LyricEase / HyPlayer） | **+275 ms** | 本轮真机实测 |
+| QQ 音乐 / LX Music / BetterLyrics 内置 | 0 | 未实测；LX 走内存读取，位置精确 |
+| 其它 / 无法识别 | 0 | — |
+
+设置项：
+
+| 设置 | 默认 | 说明 |
+|---|---|---|
+| `UseSourceProfile` | **true** | 按上表自动套用；关闭则全部按 0 |
+| `PositionOffsetMs` | 0 | **手动微调**，叠加在档案偏移之上 |
+| `PositionFollowThresholdMs` | 400 | 实际阈值 = 该值 **+ |档案偏移|**（否则偏移会被跟随判定纠回去） |
+
+识别是**实时**的：切到其它播放器会自动切换档案。日志：`[pos] 播放器档案 <name> offset=<n>ms`。
+
+实测（本机，同一进程内切换播放源）：
+
+```
+13:48:02 [pos] 播放器档案 netease offset=275ms   ← 真实网易云会话
+13:48:13 [pos] 播放器档案 unknown offset=0ms     ← 切到探针（MediaPlayer）
+```
+
 ### 仍待真机确认
 
 用户此前实测需要 **+470ms** 手动手前移，但该测量早于几项修复（80ms 的 `LOOKAHEAD` 误用、

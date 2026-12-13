@@ -47,6 +47,7 @@ namespace LyricCast.Plugin.Runtime
             {
                 store.PositionOffsetProvider = () => _config.PositionOffsetMs;
                 store.PositionFollowThresholdProvider = () => _config.PositionFollowThresholdMs;
+                store.UseSourceProfileProvider = () => _config.UseSourceProfile;
             }
             _dataDirectory = dataDirectory;
             _uiThreadId = uiThreadId;
@@ -141,7 +142,8 @@ namespace LyricCast.Plugin.Runtime
                 _initTask = EnsureServiceAsync(cts.Token);
 
                 _log($"[runtime] start END endpoint={_server.BoundEndpoint} tokenRequired={!string.IsNullOrEmpty(options.AccessToken)} " +
-                     $"positionOffsetMs={_config.PositionOffsetMs} followThresholdMs={_config.PositionFollowThresholdMs}");
+                     $"positionOffsetMs={_config.PositionOffsetMs} followThresholdMs={_config.PositionFollowThresholdMs} " +
+                     $"autoProfile={_config.UseSourceProfile}");
             }
             finally
             {

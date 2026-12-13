@@ -41,10 +41,16 @@ namespace LyricCast.Plugin.Runtime
         private int _ignoredFollows;
 
         /// <summary>
-        /// 播放位置补偿（毫秒，正值 = 歌词提前）。用于抵消播放器 SMTC 上报位置的滞后
-        /// （网易云实测固定偏晚）。每次 Rebuild 实时读取，改设置后无需重启插件。
+        /// 手动微调偏移（毫秒，正值 = 歌词提前），叠加在「播放器档案」的默认偏移之上。
+        /// 每次 Rebuild 实时读取，改设置后无需重启。
         /// </summary>
         public Func<int>? PositionOffsetProvider { get; set; }
+
+        /// <summary>是否按「播放器档案」自动套用默认偏移（Apple Music 1000 / 网易云 275 / 其它 0）。</summary>
+        public Func<bool>? UseSourceProfileProvider { get; set; }
+
+        /// <summary>最近一次识别到的播放器档案（诊断用）。</summary>
+        public string LastSourceProfile { get; private set; } = "unknown";
 
         /// <summary>
         /// 位置跟随阈值（毫秒）。|宿主 − 本地预测| 小于它是自由运行、不跟随。
@@ -106,9 +112,19 @@ namespace LyricCast.Plugin.Runtime
                 var hostPositionMs = Math.Max(0, service.CurrentPosition.TotalMilliseconds);
                 var durationMs = song?.DurationMs ?? 0;
 
-                var (positionMs, positionAtUnixMs) = ResolvePosition(songKey, hostPositionMs, isPlaying, now);
+                // 播放器档案：按当前 SMTC 会话识别，给出默认偏移（宿主对 Apple Music 也这么做）
+                var profile = ReadSourceProfile(service);
+                var useProfile = UseSourceProfileProvider?.Invoke() ?? true;
+                var profileOffset = useProfile ? profile.PositionOffsetMs : 0;
+                var manualOffset = PositionOffsetProvider?.Invoke() ?? 0;
+                var offsetMs = profileOffset + manualOffset;
 
-                var offsetMs = PositionOffsetProvider?.Invoke() ?? 0;
+                // 跟随阈值必须大于「被我们主动忽略的相位」，否则偏移会被当成漂移纠回去
+                var followThreshold = (PositionFollowThresholdProvider?.Invoke() ?? 400) + Math.Abs(profileOffset);
+
+                var (positionMs, positionAtUnixMs) =
+                    ResolvePosition(songKey, hostPositionMs, isPlaying, now, offsetMs, followThreshold);
+
                 if (offsetMs != 0)
                 {
                     positionMs = Math.Max(0, positionMs + offsetMs);
@@ -142,13 +158,12 @@ namespace LyricCast.Plugin.Runtime
         /// 其余情况沿用上一条锚点继续插值，保证服务端位置连续且不倒退。
         /// </summary>
         private (double PositionMs, long PositionAtUnixMs) ResolvePosition(string songKey, double hostPositionMs,
-            bool isPlaying, long now)
+            bool isPlaying, long now, double offsetMs, int followThresholdMs)
         {
             var previous = _current;
 
-            // 快照里的位置已经叠加了 PositionOffsetMs；这里的比较与返回都在「宿主坐标系」，
+            // 快照里的位置已经叠加了偏移；这里的比较与返回都在「宿主坐标系」，
             // 否则偏移量会被当成漂移而被跟随逻辑吃掉（偏移越大越明显）。
-            var offsetMs = PositionOffsetProvider?.Invoke() ?? 0;
             var previousHostAligned = previous.PositionMs - offsetMs;
 
             // 切歌 / 首帧：先以宿主当前值为起点。
@@ -200,9 +215,8 @@ namespace LyricCast.Plugin.Runtime
             //    播放器的 SMTC 时间线是稀疏采样（实测 MediaPlayer 约 10s 一次、网易云约 1s），
             //    值本身准确但带量化相位；每条都去跟随会把相位当成真实位置。
             //    宿主的歌词视图同样采用「自由运行 + 阈值内忽略」（非 Apple Music 默认 300ms）。
-            var followThreshold = PositionFollowThresholdProvider?.Invoke() ?? 400;
-
-            if (Math.Abs(delta) < followThreshold)
+            //    注意 delta 是在「宿主坐标系」里算的，所以阈值必须大于要忽略的相位（见调用方）。
+            if (Math.Abs(delta) < followThresholdMs)
             {
                 if (++_ignoredFollows % 60 == 0)
                 {
@@ -220,6 +234,29 @@ namespace LyricCast.Plugin.Runtime
             _log($"[pos] 纠偏 host={hostPositionMs:F0} 插值={predicted:F0} 偏差={delta:F0} 本次={step:F0}");
 
             return (Math.Max(0, predicted + step), now);
+        }
+
+        /// <summary>读取当前播放源档案；宿主对象读取失败时退回默认（偏移 0）。</summary>
+        private SourceProfile ReadSourceProfile(IGsmtcService service)
+        {
+            string? provider = null;
+            try
+            {
+                provider = service.CurrentMediaSourceProviderInfo?.Provider;
+            }
+            catch
+            {
+                // 宿主属性在会话切换瞬间可能抛异常，忽略即可
+            }
+
+            var profile = SourceProfiles.For(provider);
+            if (!string.Equals(profile.Name, LastSourceProfile, StringComparison.Ordinal))
+            {
+                LastSourceProfile = profile.Name;
+                _log($"[pos] 播放器档案 {profile.Name} offset={profile.PositionOffsetMs}ms");
+            }
+
+            return profile;
         }
 
         public CoverPayload? GetCover()
