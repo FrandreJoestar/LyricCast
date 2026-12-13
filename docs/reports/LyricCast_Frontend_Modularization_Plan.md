@@ -490,6 +490,67 @@ LyricCast.Server/frontend/
 | 行索引倒退 | **0** |
 | 诊断 | `trimMs=0`、`compensationActiveRatio=100%` |
 
+### 5.5 S5 实施结果：抽出 `renderer.js`（歌词渲染层）
+
+**改动**：把「DOM 构建 + 排版 + 层次 + 逐字遮罩 + 间奏点 + 每帧更新」整体搬进
+`src/renderer.js` 的 `class LyricsRenderer`（628 行）。渲染层**不持有时间权威**——
+`update(dt, now)` 的 `now` 由 `PlaybackClock` 传入，构造函数注入 DOM 引用，不碰网络。
+
+对外 API：
+
+| 出口 | 用途 |
+|---|---|
+| `setLines(list, nowMs)` / `setEmpty(text)` | 建/清歌词 DOM（返回值 = 是否含音译） |
+| `update(dt, now)` | 每帧：锚点、层次、填充、间奏点 |
+| `measure()` / `relayout(mode)` | 重新测量 / 用当前锚点重排 |
+| `requestSeekLayout()` | 下一帧强制重排（取代原来的 `seekScroll` 跨层标志位） |
+| `setUserScrolling(v)` / `setScrollOffset(px)` / `scrollOffset` / `bounds` | 手势接口（S6 会搬走调用方） |
+| `lineAt(now)` / `gapLine` / `gaps` / `lineCount` / `hasActiveLine` | 只读查询（诊断、可见性处理） |
+
+`app.js` 的每帧循环缩到 6 行：
+
+```js
+function frame() {
+  const dt = …;
+  stepManual(dt, tNow);              // 手势（S6 搬走）
+  renderer.update(dt, clock.nowMs()); // 渲染层只消费时间
+  raf = requestAnimationFrame(frame);
+}
+```
+
+**规模**：`app.js` 1532 → **1034** 行；`renderer.js` 628 行；产物 75.2 → 80.1 KB
+（`this.` 前缀与类方法体增加，仍远小于拆分前的 82.6 KB）。
+
+#### 迁移中发现并修复的真实缺陷（回归时靠截图发现）
+
+首次替换后出现**当前行与上一行译文重叠**。用 CDP 导出几何后定位到：
+
+```
+line12: h=102, 但 ys[13] = ys[12] + 67 + 16 = 244.3   ← 用了旧高度 67
+```
+
+即 **`applyLayout` 之后行高还会变**（字体加载 / 译文换行），而 `ys` 用的是测量时的旧高度，
+于是后续行按错误的间距落位。两处修复：
+
+1. **测量顺序**：`has-translit` 会影响 `.line-tertiary` 的 `display`（进而影响行高），
+   原来在 `setLines` 之后才切换 → 改为在 `measure()` **之前**应用。
+   （同时修掉一个此前未暴露的 bug：点击「音译」开关会改变行高却没有重排。）
+2. **兜住后续高度变化**：给 `.track` 挂 `ResizeObserver`，高度一变就 `measure()` +
+   `relayout('instant')`（字体晚加载、译文换行、音译开关都覆盖）。
+
+**回归**
+
+| 项目 | 结果 |
+|---|---|
+| 功能冒烟 `cdp-ui-func.ps1` | **7/7 PASS**（间奏 `gapLine=5 on=1`，三点 0.82/0.976/0.553） |
+| 真实宿主帧率 | **60.1 / 60.2 fps**、0 运行时错误（58 行） |
+| `|diff|` | p50 **0.40 ms** / p95 1.20 ms / max 1.5 ms；校准步长 −0.2…+0.3 ms |
+| 行索引倒退 | **0** |
+| 竖屏 / 横屏截图 | 间距正确、无重叠、视觉与 S4 一致 |
+
+> 注：若与截图浏览器并行跑，`|diff|` 会被 CPU 抢占放大到 p50 2.9ms（消息处理延迟），
+> 单独跑即回到 0.4ms。验收时应串行执行。
+
 ---
 
 ## 6. 风险与对策

@@ -1026,6 +1026,534 @@ body[data-conn=connecting] .signal {
     return { lines, hasTertiary };
   }
 
+  // src/renderer.js
+  var ALIGN_RATIO = 0.38;
+  var STAGGER = 0.045;
+  var STAGGER_DECAY = 0.9;
+  var LOOKAHEAD_MS = 80;
+  var SWEEP_FADE_EM = 0.55;
+  var BLUR_MAX = 3;
+  var NEAR_RANGE = 9;
+  var SPRING_TICK = { stiffness: 170, damping: 26, mass: 1 };
+  var SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
+  var LyricsRenderer = class {
+    /**
+     * @param {object} dom
+     * @param {HTMLElement} dom.viewport 裁剪容器（决定锚点高度）
+     * @param {HTMLElement} dom.track    行容器
+     * @param {HTMLElement} dom.stage    外层（stale 样式）
+     * @param {HTMLElement} dom.emptyEl  空态提示
+     */
+    constructor({ viewport, track, stage, emptyEl }) {
+      this.viewport = viewport;
+      this.track = track;
+      this.stage = stage;
+      this.emptyEl = emptyEl;
+      this.lines = [];
+      this.activeIndex = -1;
+      this.layoutAnchor = -1;
+      this.styleLine = -999;
+      this.layoutReady = false;
+      this.gapPx = 24;
+      this.viewH = 0;
+      this.gapLine = -1;
+      this.manualOffset = 0;
+      this.manualBounds = { min: 0, max: 0 };
+      this.userScrolling = false;
+      this.seekPending = false;
+      this.reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
+      this._relayoutQueued = false;
+      if (typeof ResizeObserver !== "undefined") {
+        this._resizeObserver = new ResizeObserver(() => {
+          if (!this.lines.length || this._relayoutQueued) return;
+          this._relayoutQueued = true;
+          requestAnimationFrame(() => {
+            this._relayoutQueued = false;
+            if (!this.lines.length) return;
+            this.measure();
+            this.relayout("instant");
+          });
+        });
+        this._resizeObserver.observe(this.track);
+      }
+    }
+    // ---------------------------------------------------------------- 对外状态
+    get lineCount() {
+      return this.lines.length;
+    }
+    get hasActiveLine() {
+      return this.activeIndex >= 0;
+    }
+    get scrollOffset() {
+      return this.manualOffset;
+    }
+    get bounds() {
+      return this.manualBounds;
+    }
+    /** 当前行索引（-1 = 空档/未开始） */
+    get currentLine() {
+      return this.activeIndex;
+    }
+    /** 当前滚动锚点所在的行 */
+    get anchorLine() {
+      return this.layoutAnchor;
+    }
+    /** 所有间奏区间（诊断用） */
+    get gaps() {
+      return this.lines.filter((l) => l.gap).map((l) => ({ start: l.gap.start, end: l.gap.end }));
+    }
+    /** 最后一个 start <= now 的行（-1 表示还没到第一行） */
+    lineAt(now) {
+      const lines = this.lines;
+      let lo = 0;
+      let hi = lines.length - 1;
+      let idx = -1;
+      while (lo <= hi) {
+        const mid = lo + hi >> 1;
+        if (now >= lines[mid].start) {
+          idx = mid;
+          lo = mid + 1;
+        } else hi = mid - 1;
+      }
+      return idx;
+    }
+    // ---------------------------------------------------------------- 内容
+    /** 空态：清空歌词并显示提示 */
+    setEmpty(text) {
+      for (const l of this.lines) this._removeLine(l);
+      this.lines = [];
+      this.activeIndex = -1;
+      this.styleLine = -999;
+      this.layoutAnchor = -1;
+      this.layoutReady = false;
+      this.track.innerHTML = "";
+      this.viewport.classList.add("hidden");
+      this.emptyEl.textContent = text;
+      this.emptyEl.classList.remove("hidden");
+    }
+    /**
+     * 用服务端的歌词行重建 DOM。
+     * @param {Array} list `LyricsDto.lines`
+     * @param {number} nowMs 当前播放位置（由 PlaybackClock 传入，用于首帧落位）
+     * @returns {boolean} 是否包含音译行（调用方据此切换 body 上的开关）
+     */
+    setLines(list, nowMs) {
+      const prepared = prepareLines(list);
+      const frag = document.createDocumentFragment();
+      const next = [];
+      for (const p of prepared.lines) {
+        const node = document.createElement("div");
+        node.className = "line";
+        node.dataset.i = p.index;
+        const primary = document.createElement("div");
+        primary.className = "line-primary";
+        let syls = null;
+        if (p.wordByWord) {
+          const spans = [];
+          for (const s of p.syllables) {
+            const els = [];
+            for (const token of s.tokens) {
+              const el = document.createElement("span");
+              el.className = "syl";
+              el.textContent = token.t;
+              el.style.setProperty("--p", "0%");
+              primary.appendChild(el);
+              els.push(el);
+              if (token.gap === " ") primary.appendChild(document.createTextNode(" "));
+              else if (token.gap === "wbr") primary.appendChild(document.createElement("wbr"));
+            }
+            if (els.length) {
+              spans.push({ start: s.start, end: s.end, els, w: 0, vx: 0, g: 0, p: null });
+            }
+          }
+          if (spans.length) {
+            node.classList.add("k");
+            syls = spans;
+          } else {
+            primary.textContent = p.primary;
+          }
+        } else {
+          primary.textContent = p.primary;
+        }
+        node.appendChild(primary);
+        if (p.secondary) {
+          const sec = document.createElement("div");
+          sec.className = "line-secondary";
+          sec.textContent = p.secondary;
+          node.appendChild(sec);
+        }
+        if (p.tertiary) {
+          const ter = document.createElement("div");
+          ter.className = "line-tertiary";
+          ter.textContent = p.tertiary;
+          node.appendChild(ter);
+        }
+        let gapInfo = null;
+        if (p.gap) {
+          const dotsEl = document.createElement("div");
+          dotsEl.className = "interlude";
+          const dots = [];
+          for (let k = 0; k < 3; k++) {
+            const dot = document.createElement("i");
+            dotsEl.appendChild(dot);
+            dots.push(dot);
+          }
+          node.insertBefore(dotsEl, node.firstChild);
+          gapInfo = { start: p.gap.start, end: p.gap.end, el: dotsEl, dots, lastP: [null, null, null] };
+        }
+        frag.appendChild(node);
+        next.push({
+          start: p.start,
+          end: p.end,
+          node,
+          primary,
+          syls,
+          gap: gapInfo,
+          h: 0,
+          natural: 0,
+          total: 0,
+          fade: 12,
+          front: NaN,
+          fillAll: null,
+          o: null,
+          b: null,
+          scale: 1,
+          lastDy: null,
+          needsWrite: true,
+          spring: new Spring(SPRING_TICK)
+        });
+      }
+      this.track.innerHTML = "";
+      this.track.appendChild(frag);
+      this.lines = next;
+      this.activeIndex = -1;
+      this.gapLine = -1;
+      this.viewport.classList.remove("hidden");
+      this.emptyEl.classList.add("hidden");
+      document.body.classList.toggle("has-translit", prepared.hasTertiary);
+      this.measure();
+      const a = Math.max(0, this.lineAt(nowMs));
+      this.styleLine = -1;
+      this.applyTiers(a);
+      this.applyLayout(a, "instant");
+      this.settleUpTo(a);
+      this.seekPending = false;
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (!this.lines.length) return;
+          this.measure();
+          this.applyLayout(this.layoutAnchor < 0 ? a : this.layoutAnchor, "instant");
+        });
+      }
+      return prepared.hasTertiary;
+    }
+    /** 切歌时清空逐字进度（DOM 会在 setLines/setEmpty 时重建） */
+    reset() {
+      this.activeIndex = -1;
+      this.styleLine = -999;
+      for (const l of this.lines) {
+        l.front = NaN;
+        l.fillAll = null;
+      }
+      this.requestSeekLayout();
+    }
+    // ---------------------------------------------------------------- 排版
+    /** 重新测量行高与音节几何（resize / 字体加载后调用） */
+    measure() {
+      this.viewH = Math.max(1, this.viewport.clientHeight);
+      const probe = this.lines.find((l) => l.primary);
+      const fs = probe ? parseFloat(getComputedStyle(probe.primary).fontSize) || 28 : 28;
+      this.gapPx = Math.min(44, Math.max(16, Math.round(fs * 0.62)));
+      const fade = Math.max(2, fs * SWEEP_FADE_EM);
+      for (const l of this.lines) {
+        l.h = l.node.offsetHeight;
+        l.natural = l.node.offsetTop;
+        l.fade = fade;
+        l.lastDy = null;
+        l.needsWrite = true;
+        if (l.syls && l.syls.length) {
+          let vx = 0;
+          for (const syl of l.syls) {
+            let off = 0;
+            syl.parts = syl.els.map((el) => {
+              const w = el.offsetWidth;
+              const part = { el, off, w };
+              off += w;
+              return part;
+            });
+            syl.w = off;
+            syl.vx = vx;
+            syl.g = fade;
+            const endMs = syl.end === null || Number.isNaN(syl.end) ? syl.start : syl.end;
+            syl.long = endMs - syl.start >= 620;
+            const g = fade.toFixed(1) + "px";
+            for (const part of syl.parts) part.el.style.setProperty("--g", g);
+            vx += off;
+          }
+          l.total = vx;
+        }
+      }
+      this.layoutReady = true;
+    }
+    /** 用当前锚点重新落位 */
+    relayout(mode = "instant") {
+      if (!this.layoutReady) return;
+      this.applyLayout(this.layoutAnchor < 0 ? 0 : this.layoutAnchor, mode);
+    }
+    /** 下一帧强制重排（切歌 / Seek / 从后台恢复） */
+    requestSeekLayout() {
+      this.seekPending = true;
+    }
+    /** 用户接管滚动时暂停自动布局 */
+    setUserScrolling(value) {
+      this.userScrolling = !!value;
+    }
+    /** 用户滚动位移（px）。正值把内容整体下移。 */
+    setScrollOffset(px) {
+      if (px === this.manualOffset) return;
+      this.manualOffset = px;
+      this._invalidateNear();
+    }
+    _invalidateNear() {
+      const a = this.layoutAnchor < 0 ? 0 : this.layoutAnchor;
+      const lo = Math.max(0, a - NEAR_RANGE - 2);
+      const hi = Math.min(this.lines.length - 1, a + NEAR_RANGE + 2);
+      for (let i = lo; i <= hi; i++) this.lines[i].needsWrite = true;
+    }
+    /** 以 anchor 为焦点，算出每行应该落在的视口内 y 坐标 */
+    computeTargets(anchor) {
+      const lines = this.lines;
+      const n = lines.length;
+      const ys = new Array(n);
+      if (anchor < 0 || anchor >= n) return ys;
+      ys[anchor] = this.viewH * ALIGN_RATIO - lines[anchor].h / 2;
+      for (let i = anchor + 1; i < n; i++) ys[i] = ys[i - 1] + lines[i - 1].h + this.gapPx;
+      for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i + 1].h - this.gapPx;
+      return ys;
+    }
+    /**
+     * mode: 'tick'    正常播完一行 → tempo 弹簧 + 阶梯级联
+     *       'seek'    跳转/切歌 → 更软的弹簧，整屏一起走
+     *       'instant' 立即落位（构建/旋转/resize）
+     */
+    applyLayout(anchor, mode) {
+      if (!this.layoutReady || anchor < 0 || !this.lines.length) return;
+      if (this.reduceMotion) mode = "instant";
+      this.layoutAnchor = anchor;
+      const ys = this.computeTargets(anchor);
+      const params = mode === "tick" ? SPRING_TICK : mode === "seek" ? SPRING_SOFT : null;
+      const focusY = this.viewH * ALIGN_RATIO;
+      this.manualBounds = {
+        max: focusY - ys[0] - this.lines[0].h,
+        min: focusY - ys[this.lines.length - 1]
+      };
+      let delay = 0;
+      let stepDelay = STAGGER;
+      for (let i = 0; i < this.lines.length; i++) {
+        const l = this.lines[i];
+        const target = ys[i];
+        const near = Math.abs(i - anchor) <= NEAR_RANGE;
+        l.needsWrite = true;
+        if (mode === "instant" || !near) {
+          l.spring.jump(target);
+          continue;
+        }
+        if (params) l.spring.setParams(params);
+        l.spring.setTarget(target, mode === "tick" ? delay : 0);
+        if (mode === "tick") {
+          const top = Math.min(target, l.spring.value);
+          if (top + l.h >= 0 && top <= this.viewH) {
+            delay += stepDelay;
+            if (i >= anchor) stepDelay *= STAGGER_DECAY;
+          }
+        }
+      }
+      this.stepSprings(0);
+    }
+    /** 距离分档：透明度 / 缩放 / 模糊 */
+    applyTiers(anchor) {
+      if (anchor < 0) anchor = 0;
+      for (let i = 0; i < this.lines.length; i++) {
+        const l = this.lines[i];
+        const d = i < anchor ? anchor - i + 1 : i - anchor;
+        const o = d === 0 ? 1 : d === 1 ? 0.62 : d === 2 ? 0.42 : d === 3 ? 0.28 : d === 4 ? 0.17 : d === 5 ? 0.09 : 0;
+        const s = d === 0 ? 1 : d === 1 ? 0.986 : 0.972;
+        const b = this.reduceMotion || d <= 1 || d > 5 ? 0 : Math.min(BLUR_MAX, 0.6 * (d - 1));
+        if (o !== l.o) {
+          l.o = o;
+          l.node.style.setProperty("--o", o);
+        }
+        if (b !== l.b) {
+          l.b = b;
+          l.node.style.setProperty("--b", b > 0 ? "blur(" + b + "px)" : "none");
+        }
+        if (s !== l.scale) {
+          l.scale = s;
+          l.needsWrite = true;
+        }
+        const hide = d >= 6;
+        if (hide !== l.hidden) {
+          l.hidden = hide;
+          l.node.style.visibility = hide ? "hidden" : "";
+        }
+      }
+    }
+    stepSprings(dt) {
+      for (let i = 0; i < this.lines.length; i++) {
+        const l = this.lines[i];
+        const moving = l.spring.settled ? false : l.spring.step(dt);
+        if (moving || l.needsWrite) {
+          const dy = l.spring.value + this.manualOffset - l.natural;
+          l.lastDy = dy;
+          l.node.style.transform = "translate3d(0," + dy.toFixed(2) + "px,0) scale(" + l.scale + ")";
+          l.needsWrite = moving;
+        }
+      }
+    }
+    // ---------------------------------------------------------------- 逐字遮罩
+    /** 整行的「遮罩前沿」位置（行内累计宽度坐标） */
+    sweepFront(l, now) {
+      const s = l.syls;
+      const n = s.length;
+      if (!n) return 0;
+      const half = l.fade / 2;
+      for (let k = 0; k < n; k++) {
+        const syl = s[k];
+        const from = k === 0 ? -half : syl.vx;
+        const to = k === n - 1 ? l.total + half : syl.vx + syl.w;
+        if (now < syl.start) return from;
+        const end = syl.end === null || Number.isNaN(syl.end) ? syl.start : syl.end;
+        if (now < end) {
+          const span = Math.max(1, end - syl.start);
+          return from + (now - syl.start) / span * (to - from);
+        }
+      }
+      return l.total + half;
+    }
+    /**
+     * 把「该音节起点处的前沿位置（px，相对音节起点）」写到它的每个 span 上。
+     * 直接做减法、不做比例往返，保证同一帧里所有 span 用的是同一个前沿。
+     */
+    paintSpan(syl, localPx) {
+      if (!syl.parts) return;
+      const limit = syl.w + syl.g;
+      const px = localPx < -limit ? -limit : localPx > limit ? limit : localPx;
+      for (const part of syl.parts) {
+        part.el.style.setProperty("--p", (px - part.off).toFixed(2) + "px");
+        const prog = part.w > 0 ? (px - part.off) / part.w : px >= part.off ? 1 : 0;
+        const p = prog < 0 ? 0 : prog > 1 ? 1 : prog;
+        const rise = p <= 0 ? 0 : p >= 0.3 ? 1 : p / 0.3;
+        const swell = syl.long && p > 0 && p < 1 ? Math.sin(Math.PI * p) : 0;
+        const tf = rise === 0 && swell === 0 ? "none" : "translateY(" + (-0.05 * rise).toFixed(3) + "em) scale(" + (1 + 0.03 * swell).toFixed(4) + ")";
+        if (part.tf !== tf) {
+          part.tf = tf;
+          part.el.style.transform = tf === "none" ? "" : tf;
+        }
+      }
+    }
+    paintSweep(l, now) {
+      const front = this.sweepFront(l, now);
+      if (front === l.front) return;
+      l.front = front;
+      l.fillAll = null;
+      for (const s of l.syls) this.paintSpan(s, front - s.vx);
+    }
+    /** v=1 整行点亮，v=0 整行熄灭 */
+    setSweepAll(l, v) {
+      if (!l.syls) return;
+      l.front = NaN;
+      l.fillAll = v;
+      for (const s of l.syls) this.paintSpan(s, v > 0 ? s.w + s.g : -s.w - s.g);
+    }
+    /** 保证 idx 之前的行全部点亮、之后全部熄灭（正常前进时只动一行） */
+    settleUpTo(idx) {
+      for (let i = 0; i < this.lines.length; i++) {
+        const want = i < idx ? 1 : 0;
+        if (this.lines[i].fillAll !== want) this.setSweepAll(this.lines[i], want);
+      }
+    }
+    _removeLine(line) {
+      if (line.node && line.node.parentNode) line.node.parentNode.removeChild(line.node);
+    }
+    // ---------------------------------------------------------------- 间奏点
+    paintInterludes(now, posLine) {
+      const lines = this.lines;
+      let active = -1;
+      const cand = posLine < 0 ? 0 : posLine + 1;
+      for (const i of [cand, cand - 1]) {
+        const l = lines[i];
+        if (l && l.gap && now >= l.gap.start && now < l.gap.end) {
+          active = i;
+          break;
+        }
+      }
+      if (active !== this.gapLine) {
+        const prev = this.gapLine >= 0 ? lines[this.gapLine] : null;
+        if (prev && prev.gap) {
+          prev.gap.el.classList.remove("on");
+          for (const dot of prev.gap.dots) {
+            dot.style.opacity = "";
+            dot.style.transform = "";
+          }
+          prev.gap.lastP = [null, null, null];
+        }
+        this.gapLine = active;
+        if (active >= 0) lines[active].gap.el.classList.add("on");
+      }
+      if (active < 0) return;
+      const g = lines[active].gap;
+      const t = (now - g.start) / 1e3;
+      for (let k = 0; k < 3; k++) {
+        const p = 0.5 + 0.5 * Math.sin((t * 2.4 - k * 0.42) * Math.PI);
+        if (g.lastP[k] !== null && Math.abs(p - g.lastP[k]) < 0.01) continue;
+        g.lastP[k] = p;
+        const dot = g.dots[k];
+        dot.style.opacity = (0.18 + 0.82 * p).toFixed(3);
+        dot.style.transform = "scale(" + (0.72 + 0.5 * p).toFixed(3) + ")";
+      }
+    }
+    // ---------------------------------------------------------------- 每帧
+    /**
+     * @param {number} dt  距上一帧的秒数（已钳制）
+     * @param {number} now 当前播放位置（毫秒，来自 PlaybackClock）
+     */
+    update(dt, now) {
+      if (!this.layoutReady) return;
+      const lines = this.lines;
+      const scrollLine = this.lineAt(now + LOOKAHEAD_MS);
+      const posLine = this.lineAt(now);
+      const anchor = scrollLine >= 0 ? scrollLine : 0;
+      const gap = posLine >= 0 && lines[posLine].end !== null && now >= lines[posLine].end;
+      const idx = gap ? -1 : posLine;
+      if (this.userScrolling) {
+        this.seekPending = false;
+      } else if (anchor !== this.layoutAnchor) {
+        const far = this.layoutAnchor < 0 || Math.abs(anchor - this.layoutAnchor) > 2;
+        const seek = this.seekPending || far;
+        this.applyLayout(anchor, seek ? "seek" : "tick");
+        if (seek) this.styleLine = -999;
+        this.seekPending = false;
+      } else if (this.seekPending) {
+        this.applyLayout(anchor, "instant");
+        this.styleLine = -999;
+        this.seekPending = false;
+      }
+      if (posLine !== this.styleLine) {
+        this.styleLine = posLine;
+        this.applyTiers(posLine >= 0 ? posLine : 0);
+        this.settleUpTo(gap ? posLine + 1 : posLine);
+      }
+      if (idx !== this.activeIndex) {
+        if (this.activeIndex >= 0 && lines[this.activeIndex]) lines[this.activeIndex].node.classList.remove("active");
+        this.activeIndex = idx;
+        if (idx >= 0) lines[idx].node.classList.add("active");
+      }
+      this.stepSprings(dt);
+      if (idx >= 0 && lines[idx].syls) this.paintSweep(lines[idx], now);
+      this.paintInterludes(now, posLine);
+    }
+  };
+
   // src/app.js
   (() => {
     const $ = (id) => document.getElementById(id);
@@ -1047,7 +1575,6 @@ body[data-conn=connecting] .signal {
     let stale = false;
     let hasTertiary = false;
     let hasSong = false;
-    let seekScroll = false;
     let raf = 0;
     let reconnectTimer = 0;
     let reconnectDelay = 2e3;
@@ -1072,11 +1599,10 @@ body[data-conn=connecting] .signal {
       setConn("on", parts.join(" · "));
     };
     const clock = new PlaybackClock({
-      onSeek: () => {
-        seekScroll = true;
-      },
+      onSeek: () => renderer.requestSeekLayout(),
       onChange: () => updateStatus()
     });
+    const renderer = new LyricsRenderer({ viewport, track, stage, emptyEl });
     function connect() {
       if (ws) {
         try {
@@ -1234,7 +1760,7 @@ body[data-conn=connecting] .signal {
       const key = song ? song.title + "|" + song.artist : "";
       if (key !== songKey) {
         songKey = key;
-        resetView();
+        renderer.reset();
       }
       hasSong = !!song;
       $("title").textContent = song ? song.title : "等待播放";
@@ -1373,290 +1899,60 @@ body[data-conn=connecting] .signal {
       const state = payload.state;
       const list = Array.isArray(payload.lines) ? payload.lines : [];
       if (state === 0) {
-        showEmpty("等待播放");
+        renderer.setEmpty("等待播放");
         return;
       }
       if (state === 1 && list.length === 0) {
-        showEmpty("歌词加载中");
+        renderer.setEmpty("歌词加载中");
         return;
       }
       if (state === 2 || state === 3 && list.length === 0) {
-        showEmpty("未找到歌词");
+        renderer.setEmpty("未找到歌词");
         return;
       }
-      buildLines(list);
+      hasTertiary = renderer.setLines(list, clock.nowMs());
       updateStatus();
     }
-    const ALIGN_RATIO = 0.38;
-    const STAGGER = 0.045;
-    const STAGGER_DECAY = 0.9;
-    const LOOKAHEAD_MS = 80;
-    const SWEEP_FADE_EM = 0.55;
-    const BLUR_MAX = 3;
-    const NEAR_RANGE = 9;
-    const SPRING_TICK = { stiffness: 170, damping: 26, mass: 1 };
-    const SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
+    const SPRING_SOFT2 = { stiffness: 90, damping: 15, mass: 0.9 };
     const RESUME_MS = 3e3;
     const RUBBER = 0.55;
     const DECEL_PER_MS = 0.998;
     const DRAG_THRESHOLD = 6;
-    const reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
-    let layoutAnchor = -1;
-    let styleLine = -999;
-    let layoutReady = false;
     let manual = false;
-    let manualOffset = 0;
     let manualMode = "idle";
     let manualV = 0;
     let manualSince = 0;
-    let manualBounds = { min: 0, max: 0 };
     let manualSpring = null;
     let dragState = null;
     let wheelTimer = 0;
     let manualReturning = false;
-    let gapPx = 24;
-    let viewH = 0;
     let lastFrameAt = 0;
-    manualSpring = new Spring(SPRING_SOFT);
-    function showEmpty(text) {
-      lines.forEach(clearLine);
-      lines = [];
-      activeIndex = -1;
-      styleLine = -999;
-      layoutAnchor = -1;
-      layoutReady = false;
-      track.innerHTML = "";
-      viewport.classList.add("hidden");
-      emptyEl.textContent = text;
-      emptyEl.classList.remove("hidden");
-    }
-    function buildLines(list) {
-      const prepared = prepareLines(list);
-      hasTertiary = prepared.hasTertiary;
-      const frag = document.createDocumentFragment();
-      const next = [];
-      for (const p of prepared.lines) {
-        const node = document.createElement("div");
-        node.className = "line";
-        node.dataset.i = p.index;
-        const primary = document.createElement("div");
-        primary.className = "line-primary";
-        let syls = null;
-        if (p.wordByWord) {
-          const spans = [];
-          for (const s of p.syllables) {
-            const els = [];
-            for (const token of s.tokens) {
-              const el = document.createElement("span");
-              el.className = "syl";
-              el.textContent = token.t;
-              el.style.setProperty("--p", "0%");
-              primary.appendChild(el);
-              els.push(el);
-              if (token.gap === " ") primary.appendChild(document.createTextNode(" "));
-              else if (token.gap === "wbr") primary.appendChild(document.createElement("wbr"));
-            }
-            if (els.length) {
-              spans.push({
-                start: s.start,
-                end: s.end,
-                els,
-                w: 0,
-                vx: 0,
-                g: 0,
-                p: null
-              });
-            }
-          }
-          if (spans.length) {
-            node.classList.add("k");
-            syls = spans;
-          } else {
-            primary.textContent = p.primary;
-          }
-        } else {
-          primary.textContent = p.primary;
-        }
-        node.appendChild(primary);
-        if (p.secondary) {
-          const sec = document.createElement("div");
-          sec.className = "line-secondary";
-          sec.textContent = p.secondary;
-          node.appendChild(sec);
-        }
-        if (p.tertiary) {
-          const ter = document.createElement("div");
-          ter.className = "line-tertiary";
-          ter.textContent = p.tertiary;
-          node.appendChild(ter);
-        }
-        let gapInfo = null;
-        if (p.gap) {
-          const dotsEl = document.createElement("div");
-          dotsEl.className = "interlude";
-          const dots = [];
-          for (let k = 0; k < 3; k++) {
-            const dot = document.createElement("i");
-            dotsEl.appendChild(dot);
-            dots.push(dot);
-          }
-          node.insertBefore(dotsEl, node.firstChild);
-          gapInfo = { start: p.gap.start, end: p.gap.end, el: dotsEl, dots, lastP: [null, null, null] };
-        }
-        frag.appendChild(node);
-        next.push({
-          start: p.start,
-          end: p.end,
-          node,
-          primary,
-          syls,
-          gap: gapInfo,
-          h: 0,
-          natural: 0,
-          total: 0,
-          fade: 12,
-          front: NaN,
-          fillAll: null,
-          o: null,
-          b: null,
-          scale: 1,
-          lastDy: null,
-          needsWrite: true,
-          spring: new Spring(SPRING_TICK)
-        });
-      }
-      track.innerHTML = "";
-      track.appendChild(frag);
-      lines = next;
-      activeIndex = -1;
-      document.body.classList.toggle("has-translit", hasTertiary);
-      viewport.classList.remove("hidden");
-      emptyEl.classList.add("hidden");
-      measureLines();
-      const a = Math.max(0, lastStarted(clock.nowMs()));
-      styleLine = -1;
-      applyTiers(a);
-      applyLayout(a, "instant");
-      settleUpTo(a);
-      seekScroll = false;
-      if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(() => {
-          if (!lines.length) return;
-          measureLines();
-          applyLayout(layoutAnchor < 0 ? a : layoutAnchor, "instant");
-        });
-      }
-    }
-    function measureLines() {
-      viewH = Math.max(1, viewport.clientHeight);
-      const probe = lines.find((l) => l.primary);
-      const fs = probe ? parseFloat(getComputedStyle(probe.primary).fontSize) || 28 : 28;
-      gapPx = clamp(Math.round(fs * 0.62), 16, 44);
-      const fade = Math.max(2, fs * SWEEP_FADE_EM);
-      for (const l of lines) {
-        l.h = l.node.offsetHeight;
-        l.natural = l.node.offsetTop;
-        l.fade = fade;
-        l.lastDy = null;
-        l.needsWrite = true;
-        if (l.syls && l.syls.length) {
-          let vx = 0;
-          for (const syl of l.syls) {
-            let off = 0;
-            syl.parts = syl.els.map((el) => {
-              const w = el.offsetWidth;
-              const part = { el, off, w };
-              off += w;
-              return part;
-            });
-            syl.w = off;
-            syl.vx = vx;
-            syl.g = fade;
-            const endMs = syl.end === null || Number.isNaN(syl.end) ? syl.start : syl.end;
-            syl.long = endMs - syl.start >= 620;
-            const g = fade.toFixed(1) + "px";
-            for (const part of syl.parts) part.el.style.setProperty("--g", g);
-            vx += off;
-          }
-          l.total = vx;
-        }
-      }
-      layoutReady = true;
-    }
-    function computeTargets(anchor) {
-      const n = lines.length;
-      const ys = new Array(n);
-      if (anchor < 0 || anchor >= n) return ys;
-      ys[anchor] = viewH * ALIGN_RATIO - lines[anchor].h / 2;
-      for (let i = anchor + 1; i < n; i++) ys[i] = ys[i - 1] + lines[i - 1].h + gapPx;
-      for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i + 1].h - gapPx;
-      return ys;
-    }
-    function applyLayout(anchor, mode) {
-      if (!layoutReady || anchor < 0 || !lines.length) return;
-      if (reduceMotion) mode = "instant";
-      layoutAnchor = anchor;
-      const ys = computeTargets(anchor);
-      const params = mode === "tick" ? SPRING_TICK : mode === "seek" ? SPRING_SOFT : null;
-      const focusY = viewH * ALIGN_RATIO;
-      manualBounds = {
-        max: focusY - ys[0] - lines[0].h,
-        min: focusY - ys[lines.length - 1]
-      };
-      let delay = 0;
-      let stepDelay = STAGGER;
-      for (let i = 0; i < lines.length; i++) {
-        const l = lines[i];
-        const target = ys[i];
-        const near = Math.abs(i - anchor) <= NEAR_RANGE;
-        l.needsWrite = true;
-        if (mode === "instant" || !near) {
-          l.spring.jump(target);
-          continue;
-        }
-        if (params) l.spring.setParams(params);
-        l.spring.setTarget(target, mode === "tick" ? delay : 0);
-        if (mode === "tick") {
-          const top = Math.min(target, l.spring.value);
-          if (top + l.h >= 0 && top <= viewH) {
-            delay += stepDelay;
-            if (i >= anchor) stepDelay *= STAGGER_DECAY;
-          }
-        }
-      }
-      stepSprings(0);
-    }
+    manualSpring = new Spring(SPRING_SOFT2);
     function rubberBand(v) {
-      const { min, max } = manualBounds;
-      const d = viewH || 600;
+      const { min, max } = renderer.bounds;
+      const d = renderer.viewH || 600;
       const band = (x) => (1 - 1 / (x * RUBBER / d + 1)) * d;
       if (v > max) return max + band(v - max);
       if (v < min) return min - band(min - v);
       return v;
     }
-    const clampManual = (v) => Math.min(manualBounds.max, Math.max(manualBounds.min, v));
-    function dirtyNear(range) {
-      const a = layoutAnchor < 0 ? 0 : layoutAnchor;
-      const lo = Math.max(0, a - range);
-      const hi = Math.min(lines.length - 1, a + range);
-      for (let i = lo; i <= hi; i++) lines[i].needsWrite = true;
-      for (let i = 0; i < lines.length; i++) if (i < lo || i > hi) lines[i].needsWrite = true;
-    }
+    const clampManual = (v) => Math.min(renderer.bounds.max, Math.max(renderer.bounds.min, v));
     function enterManual() {
       manualSince = performance.now();
       if (!manual) {
         manual = true;
         viewport.classList.add("manual");
+        renderer.setUserScrolling(true);
       }
     }
     function springManualTo(target) {
       manualMode = "spring";
-      manualSpring.jump(manualOffset);
+      manualSpring.jump(renderer.scrollOffset);
       manualSpring.setTarget(target, 0);
     }
     function releaseManual(v) {
-      const clamped = clampManual(manualOffset);
-      if (Math.abs(clamped - manualOffset) > 0.5) {
+      const clamped = clampManual(renderer.scrollOffset);
+      if (Math.abs(clamped - renderer.scrollOffset) > 0.5) {
         springManualTo(clamped);
       } else if (Math.abs(v) > 60) {
         manualMode = "inertia";
@@ -1670,46 +1966,43 @@ body[data-conn=connecting] .signal {
     function stepManual(dt, tNow) {
       if (!manual) return;
       if (manualMode === "inertia") {
-        manualOffset += manualV * dt;
+        renderer.setScrollOffset(renderer.scrollOffset + manualV * dt);
         manualV *= Math.pow(DECEL_PER_MS, dt * 1e3);
-        const clamped = clampManual(manualOffset);
-        if (Math.abs(clamped - manualOffset) > 1) {
-          manualOffset = rubberBand(manualOffset);
+        const clamped = clampManual(renderer.scrollOffset);
+        if (Math.abs(clamped - renderer.scrollOffset) > 1) {
+          renderer.setScrollOffset(rubberBand(renderer.scrollOffset));
           springManualTo(clamped);
         } else if (Math.abs(manualV) < 30) {
           manualV = 0;
           manualMode = "idle";
         }
-        dirtyNear(NEAR_RANGE);
       } else if (manualMode === "spring") {
         if (!manualSpring.step(dt)) manualMode = "idle";
-        manualOffset = manualSpring.value;
-        dirtyNear(NEAR_RANGE);
+        renderer.setScrollOffset(manualSpring.value);
       }
       if (!manualReturning && manualMode !== "drag" && tNow - manualSince > RESUME_MS) {
         manualReturning = true;
         manualV = 0;
         springManualTo(0);
-        applyLayout(layoutAnchor < 0 ? 0 : layoutAnchor, "seek");
-        dirtyNear(99);
+        renderer.relayout("seek");
       }
       if (manualReturning && manualMode === "idle") {
         manualReturning = false;
-        manualOffset = 0;
+        renderer.setScrollOffset(0);
         manual = false;
+        renderer.setUserScrolling(false);
         viewport.classList.remove("manual");
-        dirtyNear(99);
       }
     }
     function bindScrollGestures() {
       viewport.addEventListener("pointerdown", (e) => {
-        if (!lines.length || e.button > 0) return;
+        if (!renderer.lineCount || e.button > 0) return;
         if (manualMode === "inertia" || manualMode === "spring") {
-          manualSpring.jump(manualOffset);
+          manualSpring.jump(renderer.scrollOffset);
           manualMode = "drag";
           manualV = 0;
         }
-        dragState = { id: e.pointerId, y: e.clientY, base: manualOffset, active: false, samples: [] };
+        dragState = { id: e.pointerId, y: e.clientY, base: renderer.scrollOffset, active: false, samples: [] };
       });
       viewport.addEventListener("pointermove", (e) => {
         if (!dragState || e.pointerId !== dragState.id) return;
@@ -1717,7 +2010,7 @@ body[data-conn=connecting] .signal {
           if (Math.abs(e.clientY - dragState.y) < DRAG_THRESHOLD) return;
           dragState.active = true;
           dragState.y = e.clientY;
-          dragState.base = manualOffset;
+          dragState.base = renderer.scrollOffset;
           dragState.samples = [];
           try {
             viewport.setPointerCapture(e.pointerId);
@@ -1729,8 +2022,7 @@ body[data-conn=connecting] .signal {
         }
         e.preventDefault();
         enterManual();
-        manualOffset = rubberBand(dragState.base + (e.clientY - dragState.y));
-        dirtyNear(NEAR_RANGE);
+        renderer.setScrollOffset(rubberBand(dragState.base + (e.clientY - dragState.y)));
         const now = performance.now();
         dragState.samples.push({ t: now, y: e.clientY });
         while (dragState.samples.length > 2 && now - dragState.samples[0].t > 100) dragState.samples.shift();
@@ -1752,218 +2044,30 @@ body[data-conn=connecting] .signal {
       viewport.addEventListener("pointerup", finish);
       viewport.addEventListener("pointercancel", finish);
       viewport.addEventListener("wheel", (e) => {
-        if (!lines.length) return;
+        if (!renderer.lineCount) return;
         e.preventDefault();
-        const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? viewH : 1;
+        const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? renderer.viewH : 1;
         enterManual();
         if (manualMode === "inertia" || manualMode === "spring") {
-          manualSpring.jump(manualOffset);
+          manualSpring.jump(renderer.scrollOffset);
         }
         manualMode = "idle";
         manualV = 0;
-        manualOffset = rubberBand(manualOffset - e.deltaY * k);
-        dirtyNear(NEAR_RANGE);
+        renderer.setScrollOffset(rubberBand(renderer.scrollOffset - e.deltaY * k));
         clearTimeout(wheelTimer);
         wheelTimer = setTimeout(() => {
-          const clamped = clampManual(manualOffset);
-          if (Math.abs(clamped - manualOffset) > 0.5) springManualTo(clamped);
+          const clamped = clampManual(renderer.scrollOffset);
+          if (Math.abs(clamped - renderer.scrollOffset) > 0.5) springManualTo(clamped);
         }, 140);
       }, { passive: false });
-    }
-    function applyTiers(anchor) {
-      if (anchor < 0) anchor = 0;
-      for (let i = 0; i < lines.length; i++) {
-        const l = lines[i];
-        const d = i < anchor ? anchor - i + 1 : i - anchor;
-        const o = d === 0 ? 1 : d === 1 ? 0.62 : d === 2 ? 0.42 : d === 3 ? 0.28 : d === 4 ? 0.17 : d === 5 ? 0.09 : 0;
-        const s = d === 0 ? 1 : d === 1 ? 0.986 : 0.972;
-        const b = reduceMotion || d <= 1 || d > 5 ? 0 : Math.min(BLUR_MAX, 0.6 * (d - 1));
-        if (o !== l.o) {
-          l.o = o;
-          l.node.style.setProperty("--o", o);
-        }
-        if (b !== l.b) {
-          l.b = b;
-          l.node.style.setProperty("--b", b > 0 ? "blur(" + b + "px)" : "none");
-        }
-        if (s !== l.scale) {
-          l.scale = s;
-          l.needsWrite = true;
-        }
-        const hide = d >= 6;
-        if (hide !== l.hidden) {
-          l.hidden = hide;
-          l.node.style.visibility = hide ? "hidden" : "";
-        }
-      }
-    }
-    function stepSprings(dt) {
-      for (let i = 0; i < lines.length; i++) {
-        const l = lines[i];
-        const moving = l.spring.settled ? false : l.spring.step(dt);
-        if (moving || l.needsWrite) {
-          const dy = l.spring.value + manualOffset - l.natural;
-          l.lastDy = dy;
-          l.node.style.transform = "translate3d(0," + dy.toFixed(2) + "px,0) scale(" + l.scale + ")";
-          l.needsWrite = moving;
-        }
-      }
-    }
-    function sweepFront(l, now) {
-      const s = l.syls;
-      const n = s.length;
-      if (!n) return 0;
-      const half = l.fade / 2;
-      for (let k = 0; k < n; k++) {
-        const syl = s[k];
-        const from = k === 0 ? -half : syl.vx;
-        const to = k === n - 1 ? l.total + half : syl.vx + syl.w;
-        if (now < syl.start) return from;
-        const end = syl.end === null || Number.isNaN(syl.end) ? syl.start : syl.end;
-        if (now < end) {
-          const span = Math.max(1, end - syl.start);
-          return from + (now - syl.start) / span * (to - from);
-        }
-      }
-      return l.total + half;
-    }
-    function paintSpan(syl, localPx) {
-      if (!syl.parts) return;
-      const limit = syl.w + syl.g;
-      const px = localPx < -limit ? -limit : localPx > limit ? limit : localPx;
-      for (const part of syl.parts) {
-        part.el.style.setProperty("--p", (px - part.off).toFixed(2) + "px");
-        const prog = part.w > 0 ? (px - part.off) / part.w : px >= part.off ? 1 : 0;
-        const p = prog < 0 ? 0 : prog > 1 ? 1 : prog;
-        const rise = p <= 0 ? 0 : p >= 0.3 ? 1 : p / 0.3;
-        const swell = syl.long && p > 0 && p < 1 ? Math.sin(Math.PI * p) : 0;
-        const tf = rise === 0 && swell === 0 ? "none" : "translateY(" + (-0.05 * rise).toFixed(3) + "em) scale(" + (1 + 0.03 * swell).toFixed(4) + ")";
-        if (part.tf !== tf) {
-          part.tf = tf;
-          part.el.style.transform = tf === "none" ? "" : tf;
-        }
-      }
-    }
-    function paintSweep(l, now) {
-      const front = sweepFront(l, now);
-      if (front === l.front) return;
-      l.front = front;
-      l.fillAll = null;
-      for (const s of l.syls) paintSpan(s, front - s.vx);
-    }
-    function setSweepAll(l, v) {
-      if (!l.syls) return;
-      l.front = NaN;
-      l.fillAll = v;
-      for (const s of l.syls) paintSpan(s, v > 0 ? s.w + s.g : -s.w - s.g);
-    }
-    function settleUpTo(idx) {
-      for (let i = 0; i < lines.length; i++) {
-        const want = i < idx ? 1 : 0;
-        if (lines[i].fillAll !== want) setSweepAll(lines[i], want);
-      }
-    }
-    function clearLine(line) {
-      if (line.node && line.node.parentNode) line.node.parentNode.removeChild(line.node);
-    }
-    function resetView() {
-      activeIndex = -1;
-      styleLine = -999;
-      for (const l of lines) {
-        l.front = NaN;
-        l.fillAll = null;
-      }
-      seekScroll = true;
     }
     function frame() {
       const tNow = performance.now();
       const dt = lastFrameAt ? Math.min(0.05, Math.max(0, (tNow - lastFrameAt) / 1e3)) : 0;
       lastFrameAt = tNow;
-      if (!layoutReady) {
-        raf = requestAnimationFrame(frame);
-        return;
-      }
       stepManual(dt, tNow);
-      const now = clock.nowMs();
-      const scrollLine = lastStarted(now + LOOKAHEAD_MS);
-      const posLine = lastStarted(now);
-      const anchor = scrollLine >= 0 ? scrollLine : 0;
-      const gap = posLine >= 0 && lines[posLine].end !== null && now >= lines[posLine].end;
-      const idx = gap ? -1 : posLine;
-      if (manual) {
-        seekScroll = false;
-      } else if (anchor !== layoutAnchor) {
-        const far = layoutAnchor < 0 || Math.abs(anchor - layoutAnchor) > 2;
-        const seek = seekScroll || far;
-        applyLayout(anchor, seek ? "seek" : "tick");
-        if (seek) styleLine = -999;
-        seekScroll = false;
-      } else if (seekScroll) {
-        applyLayout(anchor, "instant");
-        styleLine = -999;
-        seekScroll = false;
-      }
-      if (posLine !== styleLine) {
-        styleLine = posLine;
-        applyTiers(posLine >= 0 ? posLine : 0);
-        settleUpTo(gap ? posLine + 1 : posLine);
-      }
-      if (idx !== activeIndex) {
-        if (activeIndex >= 0 && lines[activeIndex]) lines[activeIndex].node.classList.remove("active");
-        activeIndex = idx;
-        if (idx >= 0) lines[idx].node.classList.add("active");
-      }
-      stepSprings(dt);
-      if (idx >= 0 && lines[idx].syls) paintSweep(lines[idx], now);
-      paintInterludes(now, posLine);
+      renderer.update(dt, clock.nowMs());
       raf = requestAnimationFrame(frame);
-    }
-    let lastGapLine = -1;
-    function paintInterludes(now, posLine) {
-      let active = -1;
-      const cand = posLine < 0 ? 0 : posLine + 1;
-      for (const i of [cand, cand - 1]) {
-        const l = lines[i];
-        if (l && l.gap && now >= l.gap.start && now < l.gap.end) {
-          active = i;
-          break;
-        }
-      }
-      if (active !== lastGapLine) {
-        const prev = lastGapLine >= 0 ? lines[lastGapLine] : null;
-        if (prev && prev.gap) {
-          prev.gap.el.classList.remove("on");
-          for (const dot of prev.gap.dots) {
-            dot.style.opacity = "";
-            dot.style.transform = "";
-          }
-          prev.gap.lastP = [null, null, null];
-        }
-        lastGapLine = active;
-        if (active >= 0) lines[active].gap.el.classList.add("on");
-      }
-      if (active < 0) return;
-      const g = lines[active].gap;
-      const t = (now - g.start) / 1e3;
-      for (let k = 0; k < 3; k++) {
-        const p = 0.5 + 0.5 * Math.sin((t * 2.4 - k * 0.42) * Math.PI);
-        if (g.lastP[k] !== null && Math.abs(p - g.lastP[k]) < 0.01) continue;
-        g.lastP[k] = p;
-        const dot = g.dots[k];
-        dot.style.opacity = (0.18 + 0.82 * p).toFixed(3);
-        dot.style.transform = "scale(" + (0.72 + 0.5 * p).toFixed(3) + ")";
-      }
-    }
-    function lastStarted(now) {
-      let lo = 0, hi = lines.length - 1, idx = -1;
-      while (lo <= hi) {
-        const mid = lo + hi >> 1;
-        if (now >= lines[mid].start) {
-          idx = mid;
-          lo = mid + 1;
-        } else hi = mid - 1;
-      }
-      return idx;
     }
     cover.addEventListener("load", () => applyAmbient(cover));
     bindScrollGestures();
@@ -1984,18 +2088,18 @@ body[data-conn=connecting] .signal {
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (!lines.length) return;
-        measureLines();
-        applyLayout(layoutAnchor < 0 ? Math.max(0, activeIndex) : layoutAnchor, "instant");
+        if (!renderer.lineCount) return;
+        renderer.measure();
+        renderer.relayout("instant");
       }, 60);
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
       clock.recalibrate();
-      seekScroll = activeIndex >= 0;
-      if (lines.length) {
-        measureLines();
-        applyLayout(layoutAnchor < 0 ? 0 : layoutAnchor, "instant");
+      if (renderer.hasActiveLine) renderer.requestSeekLayout();
+      if (renderer.lineCount) {
+        renderer.measure();
+        renderer.relayout("instant");
       }
       fetch("/api/state", { cache: "no-store" }).then((r) => {
         if (r.ok) return r.json();
@@ -2365,12 +2469,15 @@ body[data-conn=connecting] .signal {
           return {
             manual,
             mode: manualMode,
-            offset: Math.round(manualOffset),
-            bounds: { min: Math.round(manualBounds.min), max: Math.round(manualBounds.max) },
-            gapLine: lastGapLine,
+            offset: Math.round(renderer.scrollOffset),
+            bounds: {
+              min: Math.round(renderer.bounds.min),
+              max: Math.round(renderer.bounds.max)
+            },
+            gapLine: renderer.gapLine,
             now: Math.round(t),
-            posLine: lastStarted(t),
-            gaps: lines.filter((l) => l.gap).map((l) => ({ start: l.gap.start, end: l.gap.end }))
+            posLine: renderer.lineAt(t),
+            gaps: renderer.gaps
           };
         },
         reset: () => {

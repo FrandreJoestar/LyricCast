@@ -230,7 +230,14 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   真实宿主 60.1/60.3fps、`|diff|` p50 0.20ms、0 倒退。
 - 三个 csproj 的 `Authors`/`Company`/`Copyright` 统一为 **FrandreJoestar**，
   `RepositoryUrl` 修正为 `github.com/FrandreJoestar/LyricCast`。
-- 后续 S5–S10（renderer / gesture / ambient+ui / diag / CSS）见
+- **S5 已完成**：`src/renderer.js`（`class LyricsRenderer`，607 行）承载歌词 DOM/排版/层次/
+  逐字遮罩/间奏点/每帧更新，**不持有时钟**（`update(dt, now)` 由 app 传入）。
+  `seekScroll` 跨层标志位已换成 `renderer.requestSeekLayout()`。app.js 1532 → 1032 行。
+  迁移中发现并修复「行高在 applyLayout 之后才稳定 → 后续行错位」：① `has-translit`
+  改到测量前应用；② `.track` 加 ResizeObserver 兜住字体/换行/音译开关引起的高度变化
+  （顺带修掉「点音译开关不重排」的旧 bug）。
+  回归：7/7 冒烟、60.1/60.2fps、`|diff|` p50 0.40ms、0 倒退、竖/横屏截图一致。
+- 后续 S6–S10（gesture / ambient+ui / diag / CSS）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---
