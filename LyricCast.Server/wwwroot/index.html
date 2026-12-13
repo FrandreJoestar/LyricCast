@@ -733,6 +733,232 @@ body[data-conn=connecting] .signal {
     }
   };
 
+  // src/clock.js
+  var PlaybackClock = class {
+    /**
+     * @param {object} [hooks]
+     * @param {() => void} [hooks.onSeek]   需要重定位视图（切歌 / 真 Seek / 大偏差兜底）
+     * @param {() => void} [hooks.onChange] 播放状态或位置发生结构性变化（用于刷新状态栏）
+     */
+    constructor({ onSeek, onChange } = {}) {
+      this._onSeek = onSeek || (() => {
+      });
+      this._onChange = onChange || (() => {
+      });
+      this.posBase = 0;
+      this.posAt = 0;
+      this.playing = false;
+      this.needRecalibrate = false;
+      this.probeRttMs = null;
+      this.probeOffset = null;
+      this.probeBestRtt = null;
+      this.serverClockOffset = null;
+      this.latencyMs = 0;
+      this.rttWindow = [];
+      this.skewRing = [];
+      this.probeHistory = [];
+      this.probeSamples = [];
+      this.rttTimer = 0;
+      this.trimMs = 0;
+      try {
+        const saved = Number(localStorage.getItem("lc.trim"));
+        if (Number.isFinite(saved)) this.trimMs = Math.max(-500, Math.min(500, Math.round(saved)));
+      } catch (e) {
+      }
+    }
+    // ---------------------------------------------------------------- 读
+    /** 当前播放位置（毫秒）。渲染层唯一的时间入口。 */
+    nowMs() {
+      return this.playing ? this.posBase + (performance.now() - this.posAt) : this.posBase;
+    }
+    get isPlaying() {
+      return this.playing;
+    }
+    getTrim() {
+      return this.trimMs;
+    }
+    // ---------------------------------------------------------------- 写
+    /** 播放/暂停。暂停时冻结在当前位置（不推进）。 */
+    setPlaying(value) {
+      this.playing = !!value;
+      this.posAt = performance.now();
+    }
+    /** 手动偏移：立即整体平移锚点，不必等下一次校准慢慢漂过去。 */
+    setTrim(value) {
+      const next = Math.max(-500, Math.min(500, Math.round(value)));
+      const delta = next - this.trimMs;
+      if (delta === 0) return;
+      this.trimMs = next;
+      this.posBase += delta;
+      try {
+        localStorage.setItem("lc.trim", String(this.trimMs));
+      } catch (e) {
+      }
+    }
+    /** 从后台恢复 / 网络重连后：下一次心跳强制硬重锚。 */
+    recalibrate() {
+      this.needRecalibrate = true;
+    }
+    reset() {
+      this.posBase = 0;
+      this.posAt = performance.now();
+      this.playing = false;
+    }
+    // ---------------------------------------------------------------- 到达延迟
+    /**
+     * 到达延迟 = skew − 两端时钟偏移。
+     * 不能直接用 skew：那隐含「两端墙钟对齐」的前提，而真机手机时钟常偏几百毫秒，
+     * 会让补偿被静默关闭（实测生效率仅 0.8%）。
+     * 未完成学习时退回旧逻辑（仅当 skew 看起来像合理的单向时延）。
+     */
+    _latencyFromSkew(skew) {
+      return this.serverClockOffset === null ? skew >= 0 && skew < 1200 ? skew : 0 : Math.max(0, Math.min(1200, skew - this.serverClockOffset));
+    }
+    /**
+     * 完整快照（hello / state / playback）带来的位置：权威锚点。
+     *
+     * 快照里的位置是「positionAtUnixMs 时刻」的位置，不做补偿就会把
+     * 「发送时刻的位置」当成「此刻的位置」，表现为连接/重连/切歌瞬间一次性滞后。
+     */
+    onSnapshot(d, full) {
+      if (typeof d.positionMs !== "number") return;
+      const snap = !!full || d.__songChanged === true;
+      const isSeek = Math.abs(d.positionMs - this.nowMs()) > 1e3;
+      const atUnix = typeof d.positionAtUnixMs === "number" ? d.positionAtUnixMs : 0;
+      let latency = 0;
+      if (atUnix > 0) {
+        const skew = Date.now() - atUnix;
+        this._noteSkew(skew);
+        latency = this._latencyFromSkew(skew);
+        this.latencyMs = latency;
+      }
+      this.posBase = d.positionMs + latency + this.trimMs;
+      this.posAt = performance.now();
+      this.playing = !!d.isPlaying;
+      if (snap || isSeek) this._onSeek();
+      this._onChange();
+    }
+    /**
+     * 进度心跳：只做平滑校准。
+     *
+     * 不再按 800ms 阈值判 Seek（那是歌词回弹的根因）；只有「后台恢复」或
+     * 「漏判的大偏差」才允许硬重锚。
+     */
+    onPosition(d) {
+      if (typeof d.positionMs !== "number") return;
+      const wallNow = Date.now();
+      const perfNow = performance.now();
+      const cur = this.nowMs();
+      const skew = wallNow - (typeof d.atUnixMs === "number" ? d.atUnixMs : wallNow);
+      this._noteSkew(skew);
+      const latency = this._latencyFromSkew(skew);
+      this.latencyMs = latency;
+      const target = d.positionMs + latency + this.trimMs;
+      const isPlaying = !!d.isPlaying;
+      const wasPlaying = this.playing;
+      const diff = target - cur;
+      if (this.needRecalibrate || Math.abs(diff) > 3e3) {
+        this.posBase = target;
+        this.posAt = perfNow;
+        this.needRecalibrate = false;
+        this._onSeek();
+      } else if (wasPlaying !== isPlaying) {
+        this.posBase = target;
+        this.posAt = perfNow;
+      } else if (isPlaying) {
+        const gain = 0.15;
+        const maxStep = 200;
+        const step = Math.max(-maxStep, Math.min(maxStep, diff * gain));
+        this.posBase = cur + step;
+        this.posAt = perfNow;
+      } else {
+        this.posBase = target;
+        this.posAt = perfNow;
+      }
+      this.playing = isPlaying;
+      this._onChange();
+    }
+    // ---------------------------------------------------------------- RTT 探测 / 时钟偏移
+    /**
+     * 兜底估计：skew 的低分位 ≈ 时钟偏移 + 最小单向时延。
+     * 只在完全没有可用的往返采样时使用（它无法区分「时钟偏移」和「稳定的单向延迟」）。
+     */
+    _noteSkew(skew) {
+      const median = (a) => {
+        const s = a.slice().sort((x, y) => x - y);
+        return s[s.length >> 1];
+      };
+      if (this.skewRing.length >= 4 && Math.abs(skew - median(this.skewRing)) > 3e3) {
+        this.skewRing.length = 0;
+        this.probeSamples.length = 0;
+        this.probeOffset = null;
+        this.probeBestRtt = null;
+        this.serverClockOffset = null;
+      }
+      this.skewRing.push(skew);
+      if (this.skewRing.length > 45) this.skewRing.shift();
+      if (this.probeOffset !== null) {
+        this.serverClockOffset = this.probeOffset;
+        return;
+      }
+      if (this.skewRing.length < 4) return;
+      const sorted = this.skewRing.slice().sort((a, b) => a - b);
+      const low = sorted[Math.floor(sorted.length * 0.1)];
+      this.serverClockOffset = low - (this.probeRttMs === null ? 0 : this.probeRttMs / 2);
+    }
+    /**
+     * 用往返采样估计绝对时钟偏移：offset = 本地往返中点 − 服务端响应时刻。
+     *
+     * 误差为 (去程 − 回程)/2，RTT 越小误差越小，因此优先采用窗口内 RTT 最小的采样。
+     * （不能用 skew 的低分位：那假设「最快消息的延迟 ≈ minRTT/2」，
+     *   链路有稳定单向延迟时会把延迟算进时钟偏移，导致补偿量永远偏小。）
+     */
+    async probeRtt() {
+      const t0 = performance.now();
+      const w0 = Date.now();
+      let body = null;
+      let rtt;
+      let w1;
+      try {
+        const r = await fetch("/api/state", { cache: "no-store" });
+        rtt = performance.now() - t0;
+        w1 = Date.now();
+        if (!r.ok) return;
+        body = await r.json();
+      } catch {
+        return;
+      }
+      this.rttWindow.push(rtt);
+      if (this.rttWindow.length > 5) this.rttWindow.shift();
+      this.probeRttMs = Math.min.apply(null, this.rttWindow);
+      this.probeHistory.push({ t: performance.now() / 1e3, rtt });
+      if (this.probeHistory.length > 400) this.probeHistory.shift();
+      if (body && body.isPlaying === true) {
+        const serverNow = Number(body.positionAtUnixMs) || 0;
+        if (serverNow > 0) {
+          const off = (w0 + w1) / 2 - serverNow;
+          this.probeSamples.push({ rtt, offset: off });
+          if (this.probeSamples.length > 6) this.probeSamples.shift();
+          let best = this.probeSamples[0];
+          for (const s of this.probeSamples) if (s.rtt < best.rtt) best = s;
+          this.probeBestRtt = best.rtt;
+          this.probeOffset = best.offset;
+          this.serverClockOffset = this.probeOffset;
+        }
+      }
+    }
+    /** 连上后立刻探测一次，之后每 intervalMs 一次。 */
+    startProbing(intervalMs = 2e4) {
+      this.probeRtt();
+      clearInterval(this.rttTimer);
+      this.rttTimer = setInterval(() => this.probeRtt(), intervalMs);
+    }
+    stopProbing() {
+      clearInterval(this.rttTimer);
+      this.rttTimer = 0;
+    }
+  };
+
   // src/app.js
   (() => {
     const $ = (id) => document.getElementById(id);
@@ -753,100 +979,11 @@ body[data-conn=connecting] .signal {
     let lastLyricsJson = "";
     let stale = false;
     let hasTertiary = false;
-    let posBase = 0;
-    let posAt = 0;
-    let playing = false;
     let hasSong = false;
     let seekScroll = false;
-    let needRecalibrate = false;
     let raf = 0;
     let reconnectTimer = 0;
     let reconnectDelay = 2e3;
-    let rttTimer = 0;
-    const nowMs = () => playing ? posBase + (performance.now() - posAt) : posBase;
-    let probeRttMs = null;
-    let probeOffset = null;
-    let probeBestRtt = null;
-    let serverClockOffset = null;
-    let clockLatencyMs = 0;
-    const rttWindow = [];
-    const skewRing = [];
-    const probeHistory = [];
-    const probeSamples = [];
-    let trimMs = 0;
-    try {
-      const saved = Number(localStorage.getItem("lc.trim"));
-      if (Number.isFinite(saved)) trimMs = Math.max(-500, Math.min(500, Math.round(saved)));
-    } catch (e) {
-    }
-    function setTrimMs(v) {
-      const next = Math.max(-500, Math.min(500, Math.round(v)));
-      const delta = next - trimMs;
-      if (delta === 0) return;
-      trimMs = next;
-      posBase += delta;
-      try {
-        localStorage.setItem("lc.trim", String(trimMs));
-      } catch (e) {
-      }
-    }
-    const medianOf = (a) => {
-      const s = a.slice().sort((x, y) => x - y);
-      return s[s.length >> 1];
-    };
-    async function probeRtt() {
-      const t0 = performance.now();
-      const w0 = Date.now();
-      let body = null;
-      let rtt;
-      let w1;
-      try {
-        const r = await fetch("/api/state", { cache: "no-store" });
-        rtt = performance.now() - t0;
-        w1 = Date.now();
-        if (!r.ok) return;
-        body = await r.json();
-      } catch {
-        return;
-      }
-      rttWindow.push(rtt);
-      if (rttWindow.length > 5) rttWindow.shift();
-      probeRttMs = Math.min.apply(null, rttWindow);
-      probeHistory.push({ t: performance.now() / 1e3, rtt });
-      if (probeHistory.length > 400) probeHistory.shift();
-      if (body && body.isPlaying === true) {
-        const serverNow = Number(body.positionAtUnixMs) || 0;
-        if (serverNow > 0) {
-          const off = (w0 + w1) / 2 - serverNow;
-          probeSamples.push({ rtt, offset: off });
-          if (probeSamples.length > 6) probeSamples.shift();
-          let best = probeSamples[0];
-          for (const s of probeSamples) if (s.rtt < best.rtt) best = s;
-          probeBestRtt = best.rtt;
-          probeOffset = best.offset;
-          serverClockOffset = probeOffset;
-        }
-      }
-    }
-    function noteSkew(skew) {
-      if (skewRing.length >= 4 && Math.abs(skew - medianOf(skewRing)) > 3e3) {
-        skewRing.length = 0;
-        probeSamples.length = 0;
-        probeOffset = null;
-        probeBestRtt = null;
-        serverClockOffset = null;
-      }
-      skewRing.push(skew);
-      if (skewRing.length > 45) skewRing.shift();
-      if (probeOffset !== null) {
-        serverClockOffset = probeOffset;
-        return;
-      }
-      if (skewRing.length < 4) return;
-      const sorted = skewRing.slice().sort((a, b) => a - b);
-      const low = sorted[Math.floor(sorted.length * 0.1)];
-      serverClockOffset = low - (probeRttMs === null ? 0 : probeRttMs / 2);
-    }
     const setConn = (state, text) => {
       connection = state;
       document.body.dataset.conn = state === "on" ? "on" : state === "connecting" ? "connecting" : "off";
@@ -863,10 +1000,16 @@ body[data-conn=connecting] .signal {
       }
       const parts = ["已连接"];
       if (stale) parts.push("歌词同步中");
-      if (hasSong && !playing) parts.push("已暂停");
+      if (hasSong && !clock.isPlaying) parts.push("已暂停");
       if (!hasSong) parts.push("等待播放");
       setConn("on", parts.join(" · "));
     };
+    const clock = new PlaybackClock({
+      onSeek: () => {
+        seekScroll = true;
+      },
+      onChange: () => updateStatus()
+    });
     function connect() {
       if (ws) {
         try {
@@ -885,14 +1028,11 @@ body[data-conn=connecting] .signal {
         reconnectDelay = 2e3;
         setConn("on", "已连接");
         updateStatus();
-        probeRtt();
-        clearInterval(rttTimer);
-        rttTimer = setInterval(probeRtt, 2e4);
+        clock.startProbing(2e4);
       };
       ws.onclose = (e) => {
-        clearInterval(rttTimer);
-        rttTimer = 0;
-        playState(false);
+        clock.stopProbing();
+        clock.setPlaying(false);
         setConn("off", "已断开 (" + e.code + ")");
         verifyAuth().then((state) => {
           if (state === "unauthorized") showPair(true);
@@ -929,7 +1069,7 @@ body[data-conn=connecting] .signal {
             break;
           case "position": {
             const pre = diag ? diag.beforePos() : null;
-            applyPosition(d);
+            clock.onPosition(d);
             if (diag) diag.afterPos(msg, d, pre);
             break;
           }
@@ -1020,62 +1160,8 @@ body[data-conn=connecting] .signal {
       renderSong(d);
       if (full && d.lyrics) renderLyrics(d.lyrics);
       if (full) updateCover(d.cover ? d.cover.id : null);
-      if (typeof d.positionMs === "number") {
-        const snap = full || d.__songChanged === true;
-        const isSeek = Math.abs(d.positionMs - nowMs()) > 1e3;
-        const atUnix = typeof d.positionAtUnixMs === "number" ? d.positionAtUnixMs : 0;
-        let latency = 0;
-        if (atUnix > 0) {
-          const skew = Date.now() - atUnix;
-          noteSkew(skew);
-          latency = serverClockOffset === null ? skew >= 0 && skew < 1200 ? skew : 0 : Math.max(0, Math.min(1200, skew - serverClockOffset));
-          clockLatencyMs = latency;
-        }
-        posBase = d.positionMs + latency + trimMs;
-        posAt = performance.now();
-        playing = !!d.isPlaying;
-        if (snap || isSeek) seekScroll = true;
-        updateStatus();
-      }
+      clock.onSnapshot(d, full);
     }
-    function applyPosition(d) {
-      if (typeof d.positionMs !== "number") return;
-      const wallNow = Date.now();
-      const perfNow = performance.now();
-      const cur = nowMs();
-      const skew = wallNow - (typeof d.atUnixMs === "number" ? d.atUnixMs : wallNow);
-      noteSkew(skew);
-      const latency = serverClockOffset === null ? skew >= 0 && skew < 1200 ? skew : 0 : Math.max(0, Math.min(1200, skew - serverClockOffset));
-      clockLatencyMs = latency;
-      const target = d.positionMs + latency + trimMs;
-      const isPlaying = !!d.isPlaying;
-      const wasPlaying = playing;
-      const diff = target - cur;
-      if (needRecalibrate || Math.abs(diff) > 3e3) {
-        posBase = target;
-        posAt = perfNow;
-        needRecalibrate = false;
-        seekScroll = true;
-      } else if (wasPlaying !== isPlaying) {
-        posBase = target;
-        posAt = perfNow;
-      } else if (isPlaying) {
-        const gain = 0.15;
-        const maxStep = 200;
-        const step = Math.max(-maxStep, Math.min(maxStep, diff * gain));
-        posBase = cur + step;
-        posAt = perfNow;
-      } else {
-        posBase = target;
-        posAt = perfNow;
-      }
-      playing = isPlaying;
-      updateStatus();
-    }
-    const playState = (p) => {
-      playing = p;
-      posAt = performance.now();
-    };
     function renderSong(d) {
       const song = d.song || null;
       const key = song ? song.title + "|" + song.artist : "";
@@ -1387,7 +1473,7 @@ body[data-conn=connecting] .signal {
       viewport.classList.remove("hidden");
       emptyEl.classList.add("hidden");
       measureLines();
-      const a = Math.max(0, lastStarted(nowMs()));
+      const a = Math.max(0, lastStarted(clock.nowMs()));
       styleLine = -1;
       applyTiers(a);
       applyLayout(a, "instant");
@@ -1761,7 +1847,7 @@ body[data-conn=connecting] .signal {
         return;
       }
       stepManual(dt, tNow);
-      const now = nowMs();
+      const now = clock.nowMs();
       const scrollLine = lastStarted(now + LOOKAHEAD_MS);
       const posLine = lastStarted(now);
       const anchor = scrollLine >= 0 ? scrollLine : 0;
@@ -1868,7 +1954,7 @@ body[data-conn=connecting] .signal {
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
-      needRecalibrate = true;
+      clock.recalibrate();
       seekScroll = activeIndex >= 0;
       if (lines.length) {
         measureLines();
@@ -1907,14 +1993,14 @@ body[data-conn=connecting] .signal {
       };
       const num = (v) => v === null || v === void 0 ? "" : Number(v).toFixed(1);
       function syncProbeRows() {
-        if (probeHistory.length === probeRows.length) return;
+        if (clock.probeHistory.length === probeRows.length) return;
         probeRows.length = 0;
-        for (const p of probeHistory) {
+        for (const p of clock.probeHistory) {
           probeRows.push({
             t: p.t.toFixed(2),
             wall: stamp(),
             rtt: p.rtt,
-            owd: probeRttMs === null ? null : probeRttMs / 2,
+            owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2,
             serverPos: null,
             isPlaying: null
           });
@@ -1925,10 +2011,10 @@ body[data-conn=connecting] .signal {
         if (i < 0 || !lines[i]) return { i: -1, start: "", end: "", remain: "" };
         const l = lines[i];
         const end = l.end === null || l.end === void 0 ? "" : l.end;
-        return { i, start: l.start, end, remain: end === "" ? "" : (end - nowMs()).toFixed(1) };
+        return { i, start: l.start, end, remain: end === "" ? "" : (end - clock.nowMs()).toFixed(1) };
       }
       function beforePos() {
-        return { cur: nowMs(), playing, perf: performance.now() };
+        return { cur: clock.nowMs(), playing: clock.isPlaying, perf: performance.now() };
       }
       function afterPos(msg, d, pre) {
         if (!pre) return;
@@ -1936,13 +2022,13 @@ body[data-conn=connecting] .signal {
         const atUnix = Number(d.atUnixMs) || 0;
         const serverPos = Number(d.positionMs) || 0;
         const skew = wall - (atUnix || wall);
-        const compensated = serverClockOffset !== null ? 1 : 0;
+        const compensated = clock.serverClockOffset !== null ? 1 : 0;
         if (compensated) syncedHits++;
         else syncedMisses++;
-        const latency = clockLatencyMs;
+        const latency = clock.latencyMs;
         const target = serverPos + latency;
         const diff = target - pre.cur;
-        const step = nowMs() - pre.cur;
+        const step = clock.nowMs() - pre.cur;
         const li = lineInfo();
         skewWindow.push(skew);
         if (skewWindow.length > 30) skewWindow.shift();
@@ -1965,8 +2051,8 @@ body[data-conn=connecting] .signal {
           lineStart: li.start,
           lineEnd: li.end,
           remain: li.remain,
-          rtt: probeRttMs,
-          owd: probeRttMs === null ? null : probeRttMs / 2
+          rtt: clock.probeRttMs,
+          owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2
         });
         if (posRows.length > 2e4) posRows.shift();
         if (step < -60) {
@@ -1982,7 +2068,7 @@ body[data-conn=connecting] .signal {
       }
       function onAnchor(msg, d, full, pre) {
         if (typeof d.positionMs !== "number") return;
-        const before = pre ? pre.cur : nowMs();
+        const before = pre ? pre.cur : clock.nowMs();
         const serverPos = Number(d.positionMs);
         const li = lineInfo();
         anchorRows.push({
@@ -1996,7 +2082,7 @@ body[data-conn=connecting] .signal {
           localBefore: before,
           target: serverPos,
           diff: serverPos - before,
-          step: nowMs() - before,
+          step: clock.nowMs() - before,
           skew: "",
           latency: "",
           synced: "",
@@ -2004,8 +2090,8 @@ body[data-conn=connecting] .signal {
           lineStart: li.start,
           lineEnd: li.end,
           remain: li.remain,
-          rtt: probeRttMs,
-          owd: probeRttMs === null ? null : probeRttMs / 2
+          rtt: clock.probeRttMs,
+          owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2
         });
         if (anchorRows.length > 2e3) anchorRows.shift();
       }
@@ -2015,12 +2101,12 @@ body[data-conn=connecting] .signal {
         return s[Math.min(s.length - 1, Math.floor(s.length * p))];
       }
       function summary() {
-        const playing2 = posRows.filter((r) => r.isPlaying === 1);
-        const abs = playing2.map((r) => Math.abs(r.diff));
-        const residuals = playing2.map((r) => r.diff);
-        const steps = playing2.map((r) => r.step);
+        const playing = posRows.filter((r) => r.isPlaying === 1);
+        const abs = playing.map((r) => Math.abs(r.diff));
+        const residuals = playing.map((r) => r.diff);
+        const steps = playing.map((r) => r.step);
         let backwardSteps = 0, maxBackStep = 0, oldSeekHits = 0, bigSteps = 0;
-        for (const r of playing2) {
+        for (const r of playing) {
           if (r.step < -20) {
             backwardSteps++;
             maxBackStep = Math.max(maxBackStep, -r.step);
@@ -2030,16 +2116,16 @@ body[data-conn=connecting] .signal {
         }
         syncProbeRows();
         const rtts = probeRows.map((r) => r.rtt);
-        const owdMs = probeRttMs === null ? null : probeRttMs / 2;
+        const owdMs = clock.probeRttMs === null ? null : clock.probeRttMs / 2;
         const span = posRows.length ? Number(posRows[posRows.length - 1].t) - Number(posRows[0].t) : 0;
         const medianSkew = skewWindow.length ? percentile(skewWindow, 0.5) : null;
-        const clockOffset = serverClockOffset;
+        const clockOffset = clock.serverClockOffset;
         const syncedTotal = syncedHits + syncedMisses;
         return {
           spanSeconds: span,
           positionSamples: posRows.length,
           anchorSamples: anchorRows.length,
-          playingSamples: playing2.length,
+          playingSamples: playing.length,
           probeSamples: probeRows.length,
           rttMs: rtts.length ? Math.min.apply(null, rtts) : null,
           rttMedianMs: rtts.length ? percentile(rtts, 0.5) : null,
@@ -2047,9 +2133,9 @@ body[data-conn=connecting] .signal {
           owdMs,
           medianSkewMs: medianSkew,
           clockOffsetEstimateMs: clockOffset,
-          clockOffsetSource: probeOffset !== null ? "roundtrip(minRTT)" : "skewP10(fallback)",
-          probeBestRttMs: probeBestRtt,
-          trimMs,
+          clockOffsetSource: clock.probeOffset !== null ? "roundtrip(minRTT)" : "skewP10(fallback)",
+          probeBestRttMs: clock.probeBestRtt,
+          trimMs: clock.getTrim(),
           clockSyncedHits: syncedHits,
           clockSyncedMisses: syncedMisses,
           compensationActiveRatio: syncedTotal ? syncedHits / syncedTotal : null,
@@ -2168,7 +2254,8 @@ body[data-conn=connecting] .signal {
           const trimLabel = document.createElement("span");
           trimLabel.style.cssText = "min-width:150px";
           const renderTrim = () => {
-            trimLabel.textContent = "歌词偏移: " + (trimMs > 0 ? "+" : "") + trimMs + " ms" + (trimMs > 0 ? " (提前)" : trimMs < 0 ? " (延后)" : "");
+            const v = clock.getTrim();
+            trimLabel.textContent = "歌词偏移: " + (v > 0 ? "+" : "") + v + " ms" + (v > 0 ? " (提前)" : v < 0 ? " (延后)" : "");
           };
           renderTrim();
           const trimBtn = (label, delta) => {
@@ -2176,7 +2263,7 @@ body[data-conn=connecting] .signal {
             b.textContent = label;
             b.style.cssText = "cursor:pointer;border:1px solid rgba(255,255,255,.2);background:transparent;color:#EDE7DC;border-radius:8px;padding:5px 9px;font:600 11px/1 ui-monospace,monospace";
             b.addEventListener("click", () => {
-              setTrimMs(trimMs + delta);
+              clock.setTrim(clock.getTrim() + delta);
               renderTrim();
             });
             return b;
@@ -2186,7 +2273,7 @@ body[data-conn=connecting] .signal {
           trimBar.appendChild(trimBtn("-10", -10));
           trimBar.appendChild(trimBtn("+10", 10));
           trimBar.appendChild(trimBtn("+50", 50));
-          trimBar.appendChild(trimBtn("复位", -trimMs));
+          trimBar.appendChild(trimBtn("复位", -clock.getTrim()));
           const bar = document.createElement("div");
           bar.style.cssText = "display:flex;gap:8px;margin-bottom:8px";
           const mk = (label, fn) => {
@@ -2228,16 +2315,16 @@ body[data-conn=connecting] .signal {
         probes: probeRows,
         pulls,
         clock: () => ({
-          probeRttMs,
-          probeBestRtt,
-          serverClockOffset,
-          source: probeOffset !== null ? "roundtrip" : "skewP10",
-          latencyMs: clockLatencyMs,
-          trimMs
+          probeRttMs: clock.probeRttMs,
+          probeBestRtt: clock.probeBestRtt,
+          serverClockOffset: clock.serverClockOffset,
+          source: clock.probeOffset !== null ? "roundtrip" : "skewP10",
+          latencyMs: clock.latencyMs,
+          trimMs: clock.getTrim()
         }),
-        setTrim: setTrimMs,
+        setTrim: (v) => clock.setTrim(v),
         ui: () => {
-          const t = nowMs();
+          const t = clock.nowMs();
           return {
             manual,
             mode: manualMode,

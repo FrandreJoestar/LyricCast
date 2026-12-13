@@ -220,7 +220,12 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   产物 70.7 KB，7/7 功能冒烟通过，真实宿主 59.6fps / `|diff|` p50 0.40ms / 0 倒退。
 - 新增 `Tools/PlaybackClockDiagnostics/cdp-ui-func.ps1`：不依赖宿主的功能冒烟（手势/间奏/词级）；
   `ui-harness.mjs` 改为每连接从 0 计时，间奏场景可重复。
-- 后续 S3–S10（clock / lyrics-data / renderer / gesture / ambient+ui / diag / CSS）见
+- **S3 已完成**：`src/clock.js`（`class PlaybackClock`，288 行）独立成模块，对外只暴露
+  `nowMs / isPlaying / onSnapshot / onPosition / setPlaying / recalibrate / getTrim / setTrim /
+  probeRtt / startProbing / stopProbing`。app.js 1759 → 1570 行。
+  语义回归：暂停 4s 内 `nowMs` 变化 **0ms**、播放推进中位 1013ms/s、trim 立即生效、
+  `|diff|` p50 0.40ms、seek/切歌跳转符合预期、60.2fps、0 错误。
+- 后续 S4–S10（lyrics-data / renderer / gesture / ambient+ui / diag / CSS）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---

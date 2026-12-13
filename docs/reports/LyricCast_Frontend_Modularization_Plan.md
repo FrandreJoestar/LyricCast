@@ -407,6 +407,49 @@ LyricCast.Server/frontend/
    稳定经过，自动化测试可重复（此前夹具跑久了位置会越过间奏）。
 3. `cdp-ui-check.ps1` 支持 `-Url`。
 
+### 5.3 S3 实施结果：抽出 `clock.js`（PlaybackClock）
+
+**改动**：把「锚点 + 单调流逝 + 到达延迟补偿 + trim + RTT 探测」整体搬进
+`src/clock.js` 的 `class PlaybackClock`（288 行），对外只暴露：
+
+| 出口 | 用途 |
+|---|---|
+| `nowMs()` | 渲染层唯一的时间入口（`frame` / `buildLines` / 诊断都用它） |
+| `isPlaying` | 状态栏与动画判断 |
+| `onSnapshot(d, full)` | 完整快照 → 权威锚点（含 seek 判定，触发 `onSeek`） |
+| `onPosition(d)` | 进度心跳 → 平滑校准（含后台恢复的硬重锚） |
+| `setPlaying(p)` / `recalibrate()` | 连接关闭冻结、后台恢复 |
+| `getTrim()/setTrim(v)` | 手动偏移（立即平移锚点） |
+| `probeRtt()` / `startProbing()/stopProbing()` | 往返探测与时钟偏移估计 |
+
+`app.js` 的 `applySnapshot()` 只保留「版本去重 + 渲染 + 调 `clock.onSnapshot()`」；
+`applyPosition()`/`playState()` 被删除，调用点改为 `clock.onPosition()` / `clock.setPlaying()`。
+`seekScroll` 通过构造函数注入的 `onSeek` 回调设置（S5 会改成 `renderer.requestSeekLayout()`）。
+
+**规模变化**
+
+| 文件 | 行数 |
+|---|---|
+| `src/app.js` | 1759 → **1570** |
+| `src/clock.js` | — → **288** |
+| 产物 | 70.7 → 74.3 KB（`this.` 前缀与方法体使其略增） |
+
+**时钟语义回归（真实宿主 + `song` 模式：播放 20s → 暂停 4s → 恢复 → seek 90s → 切歌到 0）**
+
+| 项目 | 结果 |
+|---|---|
+| 暂停冻结 | 暂停 4s 期间 `nowMs()` 变化 **0 ms** |
+| 播放推进 | 1s 间隔推进**中位数 1013 ms**（18/20 样本落在 ±300ms 内；2 个偏离值是 seek −3948 与切歌 −25849，属预期跳转） |
+| trim 立即生效 | `setTrim(0 → 200)` 后 `nowMs()` 立即 +200（实测 Δ=354，其中 ~154ms 是两次读取之间的真实流逝） |
+| `|diff|` 分布 | p50 **0.40 ms** / p95 1.70 ms / max 11.2 ms |
+| 校准步长 | −0.1 … +1.9 ms（时钟几乎不需要纠正） |
+| 行索引 | 序列 `4,5,6,7,-1,8,9,-1,10,**31**,32,-1,31,**1**,2,3` —— seek 到 90s 跳到 31、切歌回到 1，其余单调；仅 seek 收敛瞬间出现一次 `32→31`（平滑校准的固有行为，与拆分前一致） |
+| 诊断读取 | `?diag=1` 的 `clockOffsetSource=roundtrip(minRTT)`、`trimMs=0`、`compensationActiveRatio=100%`、`lyricLag p50 0.08ms / p95 1.66ms` |
+| 功能冒烟 `cdp-ui-func.ps1` | 7/7 PASS |
+| 帧率 / 错误 | 60.2 fps / 0 |
+
+**结论**：S3 达成。PlaybackClock 现在是显式模块且仍是唯一时间权威，渲染层只通过 `clock.nowMs()` 取时间。
+
 ---
 
 ## 6. 风险与对策

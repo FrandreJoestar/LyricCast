@@ -1,5 +1,6 @@
 
 import { Spring } from './spring.js';
+import { PlaybackClock } from './clock.js';
 
 (() => {
   const $ = id => document.getElementById(id);
@@ -25,128 +26,12 @@ import { Spring } from './spring.js';
   let stale = false;
   let hasTertiary = false;
 
-  // 播放时钟：锚点 + 单调流逝（performance.now）。position 消息只做平滑校准，
-  // 显式 Seek / 切歌 / 暂停恢复由 playback/state/hello 消息负责硬重锚。
-  let posBase = 0;        // 锚点位置（毫秒）
-  let posAt = 0;          // 锚点时刻（performance.now 单调时钟）
-  let playing = false;
+  // 播放时钟：唯一时间权威（src/clock.js）。这里只保留与视图相关的标志位。
   let hasSong = false;
   let seekScroll = false;
-  let needRecalibrate = false;
   let raf = 0;
   let reconnectTimer = 0;
   let reconnectDelay = 2000;
-  let rttTimer = 0;
-
-  const nowMs = () => playing ? posBase + (performance.now() - posAt) : posBase;
-
-  // ---- 到达延迟补偿 ----------------------------------------------------
-  // 锚点设在“消息到达时刻”，所以显示位置天然落后一个「到达延迟」。
-  // 到达延迟 = skew − 两端时钟偏移。旧实现直接拿 skew 当延迟，隐含
-  // “两端墙钟对齐”的前提；真机上手机时钟常常偏差数百毫秒，skew 一旦落到
-  // [0,1200) 之外就静默关闭补偿（实测真机生效率仅 0.8%），歌词因此稳定滞后。
-  let probeRttMs = null;         // 最近若干次 /api/state 往返时延的最小值（诊断/兜底）
-  let probeOffset = null;        // 由往返采样得到的绝对时钟偏移（取 RTT 最小的一次，最可信）
-  let probeBestRtt = null;
-  let serverClockOffset = null;  // 服务端时钟 − 本地时钟（毫秒）
-  let clockLatencyMs = 0;        // 最近一次采用的到达延迟补偿（诊断用）
-  const rttWindow = [];
-  const skewRing = [];
-  const probeHistory = [];       // 诊断用：{ t, rtt }
-  const probeSamples = [];       // 最近若干次 { rtt, offset }
-
-  // 手动微调（毫秒）：正值 = 歌词提前，负值 = 歌词延后。
-  // 用于抵消蓝牙音频延迟（150~300ms，通常需要【负值】）或显示/个人偏好。
-  let trimMs = 0;
-  try {
-    const saved = Number(localStorage.getItem('lc.trim'));
-    if (Number.isFinite(saved)) trimMs = Math.max(-500, Math.min(500, Math.round(saved)));
-  } catch (e) { /* 隐私模式下忽略 */ }
-
-  function setTrimMs(v) {
-    const next = Math.max(-500, Math.min(500, Math.round(v)));
-    const delta = next - trimMs;
-    if (delta === 0) return;
-    trimMs = next;
-    posBase += delta;   // 立即生效，不用等下一次校准把它慢慢“漂”过去
-    try { localStorage.setItem('lc.trim', String(trimMs)); } catch (e) { /* 忽略 */ }
-  }
-
-  const medianOf = a => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
-
-  async function probeRtt() {
-    const t0 = performance.now();
-    const w0 = Date.now();
-    let body = null;
-    let rtt;
-    let w1;
-
-    try {
-      const r = await fetch('/api/state', { cache: 'no-store' });
-      // 在解析 body 之前取时刻：JSON 解析 + 调度会多出几十毫秒，
-      // 会让时钟偏移初值偏小，进而把补偿量钳到 0。
-      rtt = performance.now() - t0;
-      w1 = Date.now();
-      if (!r.ok) return;
-      body = await r.json();
-    } catch {
-      return;
-    }
-    rttWindow.push(rtt);
-    if (rttWindow.length > 5) rttWindow.shift();
-    probeRttMs = Math.min.apply(null, rttWindow);
-
-    probeHistory.push({ t: performance.now() / 1000, rtt });
-    if (probeHistory.length > 400) probeHistory.shift();
-
-    // 用往返采样估计绝对时钟偏移：offset = 本地往返中点 − 服务端响应时刻。
-    // 误差为 (去程 − 回程)/2，RTT 越小误差越小；因此优先采用窗口内 RTT 最小的采样。
-    // （不能用 skew 的低分位：那假设“最快消息的延迟 ≈ minRTT/2”，
-    //   在链路上有稳定单向延迟时会把延迟整体算进时钟偏移，导致补偿量永远偏小。）
-    if (body && body.isPlaying === true) {
-      const serverNow = Number(body.positionAtUnixMs) || 0;
-      if (serverNow > 0) {
-        const off = (w0 + w1) / 2 - serverNow;
-
-        probeSamples.push({ rtt: rtt, offset: off });
-        if (probeSamples.length > 6) probeSamples.shift();
-
-        let best = probeSamples[0];
-        for (const s of probeSamples) if (s.rtt < best.rtt) best = s;
-
-        probeBestRtt = best.rtt;
-        probeOffset = best.offset;
-        serverClockOffset = probeOffset;
-      }
-    }
-  }
-
-  // 兜底估计：skew 的低分位 ≈ 时钟偏移 + 最小单向时延。
-  // 只在完全没有可用的往返采样时使用（它无法区分“时钟偏移”和“稳定的单向延迟”）。
-  function noteSkew(skew) {
-    if (skewRing.length >= 4 && Math.abs(skew - medianOf(skewRing)) > 3000) {
-      // 手机系统校时跳变：清空历史与探测采样，重新收敛
-      skewRing.length = 0;
-      probeSamples.length = 0;
-      probeOffset = null;
-      probeBestRtt = null;
-      serverClockOffset = null;
-    }
-
-    skewRing.push(skew);
-    if (skewRing.length > 45) skewRing.shift();
-
-    if (probeOffset !== null) {
-      serverClockOffset = probeOffset;
-      return;
-    }
-
-    if (skewRing.length < 4) return;
-
-    const sorted = skewRing.slice().sort((a, b) => a - b);
-    const low = sorted[Math.floor(sorted.length * 0.1)];
-    serverClockOffset = low - (probeRttMs === null ? 0 : probeRttMs / 2);
-  }
 
   const setConn = (state, text) => {
     connection = state;
@@ -159,10 +44,16 @@ import { Spring } from './spring.js';
     if (connection === 'connecting') { setConn('connecting', '连接中…'); return; }
     const parts = ['已连接'];
     if (stale) parts.push('歌词同步中');
-    if (hasSong && !playing) parts.push('已暂停');
+    if (hasSong && !clock.isPlaying) parts.push('已暂停');
     if (!hasSong) parts.push('等待播放');
     setConn('on', parts.join(' · '));
   };
+
+  // 时钟需要回调视图：seek → 请求重定位；结构性变化 → 刷新状态栏
+  const clock = new PlaybackClock({
+    onSeek: () => { seekScroll = true; },
+    onChange: () => updateStatus()
+  });
 
   // ---------------------------------------------------------------- 连接
 
@@ -185,15 +76,12 @@ import { Spring } from './spring.js';
       updateStatus();
 
       // 到达延迟补偿需要知道单向时延量级：连上后立刻探测一次，之后每 20s 一次
-      probeRtt();
-      clearInterval(rttTimer);
-      rttTimer = setInterval(probeRtt, 20000);
+      clock.startProbing(20000);
     };
 
     ws.onclose = e => {
-      clearInterval(rttTimer);
-      rttTimer = 0;
-      playState(false);
+      clock.stopProbing();
+      clock.setPlaying(false);
       setConn('off', '已断开 (' + e.code + ')');
       // 1006 通常是握手 401（设备被撤销/凭证过期）；先确认授权状态，再决定重连还是配对。
       verifyAuth().then(state => {
@@ -228,7 +116,7 @@ import { Spring } from './spring.js';
           break;
         case 'position': {
           const pre = diag ? diag.beforePos() : null;
-          applyPosition(d);
+          clock.onPosition(d);
           if (diag) diag.afterPos(msg, d, pre);
           break;
         }
@@ -334,86 +222,9 @@ import { Spring } from './spring.js';
     if (full && d.lyrics) renderLyrics(d.lyrics);
     if (full) updateCover(d.cover ? d.cover.id : null);
 
-    if (typeof d.positionMs === 'number') {
-      const snap = full || d.__songChanged === true;
-      // 位置大幅变化视为 Seek/切歌，需要重定位滚动
-      const isSeek = Math.abs(d.positionMs - nowMs()) > 1000;
-
-      // 与 position 心跳一致：快照里的位置是“positionAtUnixMs 时刻”的位置，
-      // 不做补偿就会把“发送时刻的位置”当成“此刻的位置”，
-      // 表现为连接/重连/切歌瞬间一次性滞后（可达 100~200ms）。
-      const atUnix = typeof d.positionAtUnixMs === 'number' ? d.positionAtUnixMs : 0;
-      let latency = 0;
-      if (atUnix > 0) {
-        const skew = Date.now() - atUnix;
-        noteSkew(skew);
-        latency = serverClockOffset === null
-          ? ((skew >= 0 && skew < 1200) ? skew : 0)
-          : Math.max(0, Math.min(1200, skew - serverClockOffset));
-        clockLatencyMs = latency;
-      }
-
-      posBase = d.positionMs + latency + trimMs;
-      posAt = performance.now();
-      playing = !!d.isPlaying;
-      if (snap || isSeek) seekScroll = true;
-      updateStatus();
-    }
+    // 位置锚点、到达延迟补偿、seek 判定都属于时钟的职责
+    clock.onSnapshot(d, full);
   }
-
-  function applyPosition(d) {
-    if (typeof d.positionMs !== 'number') return;
-
-    const wallNow = Date.now();
-    const perfNow = performance.now();
-    const cur = nowMs();
-
-    // atUnixMs 是服务端发送时刻的 epoch 毫秒。
-    // 到达延迟 = skew − 时钟偏移，与两端墙钟是否对齐无关；
-    // 未完成学习时退回旧逻辑（仅当 skew 看起来是一个合理的单向时延）。
-    const skew = wallNow - (typeof d.atUnixMs === 'number' ? d.atUnixMs : wallNow);
-    noteSkew(skew);
-
-    const latency = serverClockOffset === null
-      ? ((skew >= 0 && skew < 1200) ? skew : 0)
-      : Math.max(0, Math.min(1200, skew - serverClockOffset));
-
-    clockLatencyMs = latency;
-
-    const target = d.positionMs + latency + trimMs;
-    const isPlaying = !!d.isPlaying;
-    const wasPlaying = playing;
-    const diff = target - cur;
-
-    // 普通 position 心跳不再按 800ms 阈值判 Seek（那是回弹根因）。
-    // 只有兜底大偏差（漏判的 Seek / 后台长时间恢复）才允许硬重锚。
-    if (needRecalibrate || Math.abs(diff) > 3000) {
-      posBase = target;
-      posAt = perfNow;
-      needRecalibrate = false;
-      seekScroll = true;
-    } else if (wasPlaying !== isPlaying) {
-      // 暂停冻结 / 恢复重建基准
-      posBase = target;
-      posAt = perfNow;
-    } else if (isPlaying) {
-      // 播放中：小步平滑校准（低增益 + 单次修正上限），绝不产生可见回退
-      const gain = 0.15;
-      const maxStep = 200;
-      const step = Math.max(-maxStep, Math.min(maxStep, diff * gain));
-      posBase = cur + step;
-      posAt = perfNow;
-    } else {
-      // 暂停中：冻结在服务端位置
-      posBase = target;
-      posAt = perfNow;
-    }
-
-    playing = isPlaying;
-    updateStatus();
-  }
-
-  const playState = p => { playing = p; posAt = performance.now(); };
 
   // ---------------------------------------------------------------- 歌曲 / 封面
 
@@ -780,7 +591,7 @@ import { Spring } from './spring.js';
 
     // 先测量再落位，避免首帧重叠闪烁
     measureLines();
-    const a = Math.max(0, lastStarted(nowMs()));
+    const a = Math.max(0, lastStarted(clock.nowMs()));
     styleLine = -1;
     applyTiers(a);
     applyLayout(a, 'instant');
@@ -1251,7 +1062,7 @@ import { Spring } from './spring.js';
 
     stepManual(dt, tNow);
 
-    const now = nowMs();
+    const now = clock.nowMs();
     // 滚动可以略微提前（让长距离位移在换行前铺开），但
     // 高亮 / 层次 / 逐字填充必须严格按当前时间，否则每次换行都会提前 LOOKAHEAD_MS。
     const scrollLine = lastStarted(now + LOOKAHEAD_MS);
@@ -1380,7 +1191,7 @@ import { Spring } from './spring.js';
 
     // 后台期间 rAF 暂停会让本地时钟累积偏差，回来时标记重新校准，
     // 并立即拉取一次权威状态，缩短偏差窗口。
-    needRecalibrate = true;
+    clock.recalibrate();
     seekScroll = activeIndex >= 0;
     if (lines.length) {
       measureLines();
@@ -1430,12 +1241,12 @@ import { Spring } from './spring.js';
 
     // 复用生产代码的探测结果，避免重复请求 /api/state
     function syncProbeRows() {
-      if (probeHistory.length === probeRows.length) return;
+      if (clock.probeHistory.length === probeRows.length) return;
       probeRows.length = 0;
-      for (const p of probeHistory) {
+      for (const p of clock.probeHistory) {
         probeRows.push({
           t: p.t.toFixed(2), wall: stamp(), rtt: p.rtt,
-          owd: probeRttMs === null ? null : probeRttMs / 2,
+          owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2,
           serverPos: null, isPlaying: null
         });
       }
@@ -1446,11 +1257,11 @@ import { Spring } from './spring.js';
       if (i < 0 || !lines[i]) return { i: -1, start: '', end: '', remain: '' };
       const l = lines[i];
       const end = (l.end === null || l.end === undefined) ? '' : l.end;
-      return { i: i, start: l.start, end: end, remain: end === '' ? '' : (end - nowMs()).toFixed(1) };
+      return { i: i, start: l.start, end: end, remain: end === '' ? '' : (end - clock.nowMs()).toFixed(1) };
     }
 
     function beforePos() {
-      return { cur: nowMs(), playing: playing, perf: performance.now() };
+      return { cur: clock.nowMs(), playing: clock.isPlaying, perf: performance.now() };
     }
 
     function afterPos(msg, d, pre) {
@@ -1461,13 +1272,13 @@ import { Spring } from './spring.js';
       const serverPos = Number(d.positionMs) || 0;
       const skew = wall - (atUnix || wall);
       // 生产代码实际采用的到达延迟补偿（learning 完成前为旧的兜底逻辑）
-      const compensated = serverClockOffset !== null ? 1 : 0;
+      const compensated = clock.serverClockOffset !== null ? 1 : 0;
       if (compensated) syncedHits++; else syncedMisses++;
 
-      const latency = clockLatencyMs;
+      const latency = clock.latencyMs;
       const target = serverPos + latency;
       const diff = target - pre.cur;
-      const step = nowMs() - pre.cur;
+      const step = clock.nowMs() - pre.cur;
       const li = lineInfo();
 
       // skew = 本地墙钟 - 服务端发送时刻 ≈ 时钟偏移 + 单向时延
@@ -1481,7 +1292,7 @@ import { Spring } from './spring.js';
         localBefore: pre.cur, target: target, diff: diff, step: step,
         skew: skew, latency: latency, synced: compensated,
         lineIdx: li.i, lineStart: li.start, lineEnd: li.end, remain: li.remain,
-        rtt: probeRttMs, owd: probeRttMs === null ? null : probeRttMs / 2
+        rtt: clock.probeRttMs, owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2
       });
       if (posRows.length > 20000) posRows.shift();
 
@@ -1494,7 +1305,7 @@ import { Spring } from './spring.js';
 
     function onAnchor(msg, d, full, pre) {
       if (typeof d.positionMs !== 'number') return;
-      const before = pre ? pre.cur : nowMs();
+      const before = pre ? pre.cur : clock.nowMs();
       const serverPos = Number(d.positionMs);
       const li = lineInfo();
       anchorRows.push({
@@ -1503,10 +1314,10 @@ import { Spring } from './spring.js';
         serverPos: serverPos, atUnix: Number(d.positionAtUnixMs) || 0,
         isPlaying: d.isPlaying ? 1 : 0,
         localBefore: before, target: serverPos, diff: serverPos - before,
-        step: nowMs() - before,
+        step: clock.nowMs() - before,
         skew: '', latency: '', synced: '',
         lineIdx: li.i, lineStart: li.start, lineEnd: li.end, remain: li.remain,
-        rtt: probeRttMs, owd: probeRttMs === null ? null : probeRttMs / 2
+        rtt: clock.probeRttMs, owd: clock.probeRttMs === null ? null : clock.probeRttMs / 2
       });
       if (anchorRows.length > 2000) anchorRows.shift();
     }
@@ -1532,12 +1343,12 @@ import { Spring } from './spring.js';
 
       syncProbeRows();
       const rtts = probeRows.map(r => r.rtt);
-      const owdMs = probeRttMs === null ? null : probeRttMs / 2;
+      const owdMs = clock.probeRttMs === null ? null : clock.probeRttMs / 2;
       const span = posRows.length ? Number(posRows[posRows.length - 1].t) - Number(posRows[0].t) : 0;
 
       // 时钟偏移估计：skew 的中位数减去单向时延
       const medianSkew = skewWindow.length ? percentile(skewWindow, 0.5) : null;
-      const clockOffset = serverClockOffset;
+      const clockOffset = clock.serverClockOffset;
       const syncedTotal = syncedHits + syncedMisses;
 
       return {
@@ -1552,9 +1363,9 @@ import { Spring } from './spring.js';
         owdMs: owdMs,
         medianSkewMs: medianSkew,
         clockOffsetEstimateMs: clockOffset,
-        clockOffsetSource: probeOffset !== null ? 'roundtrip(minRTT)' : 'skewP10(fallback)',
-        probeBestRttMs: probeBestRtt,
-        trimMs: trimMs,
+        clockOffsetSource: clock.probeOffset !== null ? 'roundtrip(minRTT)' : 'skewP10(fallback)',
+        probeBestRttMs: clock.probeBestRtt,
+        trimMs: clock.getTrim(),
         clockSyncedHits: syncedHits,
         clockSyncedMisses: syncedMisses,
         compensationActiveRatio: syncedTotal ? syncedHits / syncedTotal : null,
@@ -1667,8 +1478,9 @@ import { Spring } from './spring.js';
         const trimLabel = document.createElement('span');
         trimLabel.style.cssText = 'min-width:150px';
         const renderTrim = () => {
-          trimLabel.textContent = '歌词偏移: ' + (trimMs > 0 ? '+' : '') + trimMs + ' ms' +
-            (trimMs > 0 ? ' (提前)' : trimMs < 0 ? ' (延后)' : '');
+          const v = clock.getTrim();
+          trimLabel.textContent = '歌词偏移: ' + (v > 0 ? '+' : '') + v + ' ms' +
+            (v > 0 ? ' (提前)' : v < 0 ? ' (延后)' : '');
         };
         renderTrim();
 
@@ -1678,7 +1490,7 @@ import { Spring } from './spring.js';
           b.style.cssText = 'cursor:pointer;border:1px solid rgba(255,255,255,.2);background:transparent;' +
             'color:#EDE7DC;border-radius:8px;padding:5px 9px;font:600 11px/1 ui-monospace,monospace';
           b.addEventListener('click', () => {
-            setTrimMs(trimMs + delta);
+            clock.setTrim(clock.getTrim() + delta);
             renderTrim();
           });
           return b;
@@ -1689,7 +1501,7 @@ import { Spring } from './spring.js';
         trimBar.appendChild(trimBtn('-10', -10));
         trimBar.appendChild(trimBtn('+10', 10));
         trimBar.appendChild(trimBtn('+50', 50));
-        trimBar.appendChild(trimBtn('复位', -trimMs));
+        trimBar.appendChild(trimBtn('复位', -clock.getTrim()));
 
         const bar = document.createElement('div');
         bar.style.cssText = 'display:flex;gap:8px;margin-bottom:8px';
@@ -1725,12 +1537,12 @@ import { Spring } from './spring.js';
       summary: summary, toCsv: toCsv,
       rows: posRows, anchors: anchorRows, probes: probeRows, pulls: pulls,
       clock: () => ({
-        probeRttMs: probeRttMs, probeBestRtt: probeBestRtt, serverClockOffset: serverClockOffset,
-        source: probeOffset !== null ? 'roundtrip' : 'skewP10', latencyMs: clockLatencyMs, trimMs: trimMs
+        probeRttMs: clock.probeRttMs, probeBestRtt: clock.probeBestRtt, serverClockOffset: clock.serverClockOffset,
+        source: clock.probeOffset !== null ? 'roundtrip' : 'skewP10', latencyMs: clock.latencyMs, trimMs: clock.getTrim()
       }),
-      setTrim: setTrimMs,
+      setTrim: (v) => clock.setTrim(v),
       ui: () => {
-        const t = nowMs();
+        const t = clock.nowMs();
         return {
           manual: manual, mode: manualMode, offset: Math.round(manualOffset),
           bounds: { min: Math.round(manualBounds.min), max: Math.round(manualBounds.max) },
