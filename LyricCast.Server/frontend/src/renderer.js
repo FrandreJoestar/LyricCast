@@ -89,6 +89,12 @@ export class LyricsRenderer {
   /** 当前滚动锚点所在的行 */
   get anchorLine() { return this.layoutAnchor; }
 
+  /** 某一行的起止时间（诊断用；不返回 DOM 引用） */
+  lineMeta(index) {
+    const l = this.lines[index];
+    return l ? { start: l.start, end: l.end } : null;
+  }
+
   /** 所有间奏区间（诊断用） */
   get gaps() {
     return this.lines.filter(l => l.gap).map(l => ({ start: l.gap.start, end: l.gap.end }));

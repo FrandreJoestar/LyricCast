@@ -594,6 +594,30 @@ for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i].h - gapPx;
 
 > 新不变量必须在「页面稳定后」采样（级联动画期间 pitch 会临时不等）。
 
+### 5.7 S7 实施结果：`ambient.js` + `ui.js` + `diag.js`（合并迁移，职责独立）
+
+| 文件 | 行数 | 职责 | 对外 |
+|---|---|---|---|
+| `ambient.js` | 135 | 封面取色 → `--c1/--c2` 环境光 + `--warm/--hot/--dim/--ash/--muted` 主题色 | `new AmbientPalette({ haze }).apply(img)` / `.reset()` |
+| `ui.js` | 113 | 连接状态、歌曲信息、封面、配对面板、音译开关 | `new AppUi({ clock, renderer, ambient })` → `setConn/updateStatus/renderSong/updateCover/setStale/showPair/setTranslit` |
+| `diag.js` | 357 | `?diag=1` 只读诊断（**未开启时返回 null，零开销**） | `createDiagnostics({ clock, renderer, gesture })` |
+
+配套改动：
+- `renderer.js` 新增 `lineMeta(index)`，让诊断不必再直接访问 `lines`/`activeIndex`。
+- 诊断内部 `lineInfo()` 改为 `renderer.currentLine` + `renderer.lineMeta()`。
+- 封面取色不再用 `document.querySelector('.haze')`，改为构造时注入。
+
+**规模**：`app.js` 858 → **328** 行；产物 82.0 → 83.2 KB。
+
+**回归**
+
+| 项目 | 结果 |
+|---|---|
+| `cdp-ui-func.ps1` | **9/9 PASS**（含行间距不变量 spread=0） |
+| 真实宿主 | 60.1 fps、0 错误、`|diff|` p50 0.40 ms / p95 1.50 ms、行索引倒退 0 |
+| 诊断 | `clockOffsetSource=roundtrip(minRTT)`、`trimMs=0`（`?diag=1` 读取正常） |
+| 竖屏截图 | 间距均匀、配色/封面/状态栏正常 |
+
 ---
 
 ## 6. 风险与对策

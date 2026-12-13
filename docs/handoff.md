@@ -243,7 +243,11 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   相邻行高度不同时（译文换行）会累积错误间距 → 间歇性重叠（S1 之前就存在的老 bug）。
   修复后相邻行 `pitch − h` 全部等于 gapPx（spread = 0）。
   `cdp-ui-func.ps1` 新增「相邻行间距一致」不变量检查，8/8 PASS。
-- 后续 S7（ambient + ui + diag 合并）、S9（CSS）、S10（集成验收）见
+- **S7 已完成**（合并迁移、职责独立）：`src/ambient.js`（135 行，封面取色/配色）、
+  `src/ui.js`（113 行，状态栏/歌曲/封面/配对面板/音译）、`src/diag.js`（357 行，`?diag=1`，
+  未开启返回 null）。renderer 新增 `lineMeta()`，诊断不再直接读 `lines`/`activeIndex`。
+  app.js **858 → 328 行**。回归：cdp-ui-func 9/9、60.1fps、`|diff|` p50 0.40ms、0 倒退。
+- 后续 S9（CSS 拆分）、S10（集成验收）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---
