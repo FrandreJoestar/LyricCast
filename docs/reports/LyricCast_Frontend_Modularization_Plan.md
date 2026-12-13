@@ -618,6 +618,29 @@ for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i].h - gapPx;
 | 诊断 | `clockOffsetSource=roundtrip(minRTT)`、`trimMs=0`（`?diag=1` 读取正常） |
 | 竖屏截图 | 间距均匀、配色/封面/状态栏正常 |
 
+### 5.8 S9 实施结果：CSS 拆分
+
+`styles/main.css`（283 行）拆成 7 个文件，`main.css` 只保留 `@import`：
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `tokens.css` | 19 | `:root` 颜色/字体变量 |
+| `base.css` | 11 | reset、body、`button`、`:focus-visible` |
+| `ambient.css` | 27 | `.haze` 环境光 + `@keyframes drift` + `.grain` |
+| `layout.css` | 47 | `.app` 网格/网格区、`.top`、`.disc`、`.ident`、`.meta`、`.pill` |
+| `lyrics.css` | 104 | stage/viewport/track/行/逐字遮罩/间奏点/空态 |
+| `pairing.css` | 38 | 配对面板 |
+| `responsive.css` | 37 | `@media`（含横屏）与 `prefers-reduced-motion` |
+
+**验证方式（本次的关键点）**：直接比较拆分前后产物的 `<style>` —— 去掉注释、压缩空白后
+**逐字节一致（9163 = 9163）**，说明级联顺序与所有声明完全未变，视觉零风险。
+
+> 切分时按「括号深度归零」的边界取行，第一版按行号硬切导致 `ambient.css` 少了 `}`、
+> 产物 CSS 多出一个 `}` —— 靠上述字节比对立刻发现。
+
+**回归**：`cdp-ui-func.ps1` **9/9 PASS**；真实宿主 60.2 fps、0 错误、
+`|diff|` p50 0.50 ms / p95 1.30 ms、行索引倒退 0；竖屏/横屏截图与拆分前一致。
+
 ---
 
 ## 6. 风险与对策

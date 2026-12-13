@@ -1,0 +1,18 @@
+  :root{
+    color-scheme: dark;
+    --ink:#07080C;
+    --ink-2:#0B0D14;
+    --hair:rgba(237,231,220,.09);
+    --text:#EDE7DC;
+    --dim:#7A746A;
+    --ash:#98928A;
+    --warm:#F4B25F;
+    --hot:#FFF0CE;
+    --muted:#8B8580;
+
+    --font-display:"Avenir Next Condensed","Segoe UI Variable Display","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+    --font-lyrics:"Segoe UI Variable Text","SF Pro Text","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+    --font-mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+  }
+
+  *{box-sizing:border-box}

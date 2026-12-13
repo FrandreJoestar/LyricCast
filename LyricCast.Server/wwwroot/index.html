@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#07080C">
 <title>LyricCast</title>
 <style>
-/* styles/main.css */
+/* styles/tokens.css */
 :root {
   color-scheme: dark;
   --ink:#07080C;
@@ -26,6 +26,8 @@
 * {
   box-sizing: border-box;
 }
+
+/* styles/base.css */
 html,
 body {
   height: 100%;
@@ -47,6 +49,8 @@ button {
   outline: 2px solid var(--warm);
   outline-offset: 3px;
 }
+
+/* styles/ambient.css */
 .haze {
   position: fixed;
   inset: 0;
@@ -99,6 +103,8 @@ button {
   background-size: 140px 140px;
   mix-blend-mode: overlay;
 }
+
+/* styles/layout.css */
 .app {
   position: fixed;
   inset: 0;
@@ -199,6 +205,8 @@ button {
 body:not(.has-translit) .pill {
   display: none;
 }
+
+/* styles/lyrics.css */
 .stage {
   position: relative;
   width: 100%;
@@ -394,6 +402,8 @@ body[data-conn=on] .signal {
 body[data-conn=connecting] .signal {
   animation: breathe 1.6s ease-in-out infinite;
 }
+
+/* styles/pairing.css */
 .pair {
   position: fixed;
   inset: 0;
@@ -507,6 +517,8 @@ body[data-conn=connecting] .signal {
   line-height: 1.65;
   color: #6C6771;
 }
+
+/* styles/responsive.css */
 @media (max-height:520px) {
   .track {
     padding: 0 20px;
@@ -587,6 +599,8 @@ body[data-conn=connecting] .signal {
     transform: none !important;
   }
 }
+
+/* styles/main.css */
 </style>
 </head>
 <body data-conn="connecting">

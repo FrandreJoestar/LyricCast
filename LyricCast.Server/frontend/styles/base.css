@@ -1,0 +1,11 @@
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--ink); color:var(--text);
+    font-family:var(--font-lyrics);
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    overflow:hidden; overscroll-behavior:none;
+  }
+  button{font-family:inherit}
+  :focus-visible{outline:2px solid var(--warm); outline-offset:3px}
+
+  /* 舞台底纹：一层极淡的暖光 + 颗粒，避免纯黑平板感 */

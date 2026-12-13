@@ -1,0 +1,27 @@
+  /* 环境光：颜色由封面取色写入 --c1/--c2，慢速漂移 */
+  .haze{
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+    --c1:244,178,95; --c2:90,110,160;
+    background:
+      radial-gradient(130% 80% at 50% 28%, rgba(var(--c1),.10), transparent 62%),
+      radial-gradient(100% 62% at 50% 100%, rgba(var(--c2),.085), transparent 72%);
+    transition:background 1.4s ease;
+  }
+  .haze::after{
+    content:""; position:absolute; inset:-18%;
+    background:
+      radial-gradient(36% 30% at 28% 38%, rgba(var(--c1),.13), transparent 70%),
+      radial-gradient(32% 28% at 74% 64%, rgba(var(--c2),.12), transparent 70%);
+    filter:blur(42px);
+    animation:drift 26s ease-in-out infinite alternate;
+  }
+  @keyframes drift{
+    0%{transform:translate3d(-2%,-1%,0) scale(1.02)}
+    100%{transform:translate3d(3%,2%,0) scale(1.09)}
+  }
+  .grain{
+    position:fixed; inset:0; pointer-events:none; z-index:3; opacity:.05;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.55'/></svg>");
+    background-size:140px 140px;
+    mix-blend-mode:overlay;
+  }
