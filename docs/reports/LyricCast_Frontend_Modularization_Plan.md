@@ -450,6 +450,46 @@ LyricCast.Server/frontend/
 
 **结论**：S3 达成。PlaybackClock 现在是显式模块且仍是唯一时间权威，渲染层只通过 `clock.nowMs()` 取时间。
 
+### 5.4 S4 实施结果：抽出 `lyrics-data.js`（纯数据层）+ 作者信息
+
+**A. `lyrics-data.js`（纯函数，不碰 DOM）**
+
+| 出口 | 说明 |
+|---|---|
+| `tokenize(text)` | 按空白切词 + 长词分块（>16 字符），返回 `{t, gap}`；`gap` = `' '` / `'wbr'` / `''` |
+| `prepareLines(list)` | `LyricsDto.lines` → `{ index, start, end, primary, secondary, tertiary, wordByWord, syllables[{start,end,text,tokens}], gap }`，并返回 `hasTertiary` |
+| `INTERLUDE_MIN_MS` | 3.5s（间奏阈值，随数据层一起走） |
+
+`buildLines()` 现在只做「结构 → DOM」：建 span、插空格/`<wbr>`、建三颗间奏点。
+数据兜底（`end` 为 null、空音节、`hasWordByWord`、间奏区间计算）都在数据层完成。
+
+顺带清掉一个死参数：`buildLines(list, keepPosition)` 的 `keepPosition` 自「每行弹簧」重写后
+已无人使用，本次一并删除（同时去掉 `renderLyrics` 里只为它存在的 `sameSong`）。
+
+**规模**：`app.js` 1570 → 1532 行；`lyrics-data.js` 128 行；产物 74.3 → 75.2 KB。
+
+**B. 作者信息统一为 `FrandreJoestar`**
+
+`LyricCast.Plugin` / `LyricCast.HostProbe` / `Tools/InstallProbe` 三个 csproj：
+
+| 字段 | 旧 | 新 |
+|---|---|---|
+| `<Authors>` | `LyricCast` | `FrandreJoestar` |
+| `<Company>` | `LyricCast` | `FrandreJoestar` |
+| `<Copyright>` | （缺） | `Copyright © 2026 FrandreJoestar` |
+| `<RepositoryUrl>` | `github.com/LyricCast/LyricCast`（不存在的仓库） | `github.com/FrandreJoestar/LyricCast` |
+
+**回归**
+
+| 项目 | 结果 |
+|---|---|
+| 功能冒烟 `cdp-ui-func.ps1` | **7/7 PASS**（间奏点 `gapLine=5 on=1`，三点错相 0.961/0.852/0.350） |
+| 夹具帧率 | 60.2 fps、0 错误 |
+| 真实宿主帧率 | 60.1 / 60.3 fps（首次 57.5 属采样噪声）、0 错误 |
+| `|diff|` | p50 **0.20 ms** / p95 1.00 ms |
+| 行索引倒退 | **0** |
+| 诊断 | `trimMs=0`、`compensationActiveRatio=100%` |
+
 ---
 
 ## 6. 风险与对策

@@ -225,7 +225,12 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   probeRtt / startProbing / stopProbing`。app.js 1759 → 1570 行。
   语义回归：暂停 4s 内 `nowMs` 变化 **0ms**、播放推进中位 1013ms/s、trim 立即生效、
   `|diff|` p50 0.40ms、seek/切歌跳转符合预期、60.2fps、0 错误。
-- 后续 S4–S10（lyrics-data / renderer / gesture / ambient+ui / diag / CSS）见
+- **S4 已完成**：`src/lyrics-data.js`（128 行，`tokenize` / `prepareLines` / `INTERLUDE_MIN_MS`），
+  纯数据层；`buildLines` 只做 DOM。app.js 1570 → 1532 行。7/7 冒烟通过、
+  真实宿主 60.1/60.3fps、`|diff|` p50 0.20ms、0 倒退。
+- 三个 csproj 的 `Authors`/`Company`/`Copyright` 统一为 **FrandreJoestar**，
+  `RepositoryUrl` 修正为 `github.com/FrandreJoestar/LyricCast`。
+- 后续 S5–S10（renderer / gesture / ambient+ui / diag / CSS）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---

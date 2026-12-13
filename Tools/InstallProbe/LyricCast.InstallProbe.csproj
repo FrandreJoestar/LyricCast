@@ -8,9 +8,10 @@
 		<AssemblyName>LyricCast.InstallProbe</AssemblyName>
 		<RootNamespace>LyricCast.InstallProbe</RootNamespace>
 		<Version>0.1.0</Version>
-		<Authors>LyricCast</Authors>
-		<Company>LyricCast</Company>
-		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+		<Authors>FrandreJoestar</Authors>
+		<Company>FrandreJoestar</Company>
+		<Copyright>Copyright © 2026 FrandreJoestar</Copyright>
+		<RepositoryUrl>https://github.com/FrandreJoestar/LyricCast</RepositoryUrl>
 		<HostAppDir>C:\Program Files\WindowsApps\37412.BetterLyrics_1.3.551.0_x64__rd1g0rsrrtxw8\BetterLyrics.WinUI3</HostAppDir>
 	</PropertyGroup>
 

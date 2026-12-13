@@ -8,10 +8,11 @@
 		<AssemblyName>LyricCast.Plugin</AssemblyName>
 		<RootNamespace>LyricCast.Plugin</RootNamespace>
 		<Version>0.1.0</Version>
-		<Authors>LyricCast</Authors>
-		<Company>LyricCast</Company>
+		<Authors>FrandreJoestar</Authors>
+		<Company>FrandreJoestar</Company>
+		<Copyright>Copyright © 2026 FrandreJoestar</Copyright>
 		<!-- 宿主 PluginItemControl 会把该值绑定到 Uri；为空会抛 ArgumentException 导致宿主崩溃 -->
-		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+		<RepositoryUrl>https://github.com/FrandreJoestar/LyricCast</RepositoryUrl>
 	</PropertyGroup>
 
 	<!-- 已安装宿主（Microsoft Store 版）的程序集位置 -->

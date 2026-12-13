@@ -1,6 +1,7 @@
 
 import { Spring } from './spring.js';
 import { PlaybackClock } from './clock.js';
+import { prepareLines, tokenize } from './lyrics-data.js';
 
 (() => {
   const $ = id => document.getElementById(id);
@@ -385,7 +386,6 @@ import { PlaybackClock } from './clock.js';
     if (json === lastLyricsJson) return;
     lastLyricsJson = json;
 
-    const sameSong = payload.songKey && payload.songKey === lyricsKey;
     lyricsKey = payload.songKey || '';
 
     stale = payload.matchesCurrentSong === false;
@@ -398,7 +398,7 @@ import { PlaybackClock } from './clock.js';
     if (state === 1 && list.length === 0) { showEmpty('歌词加载中'); return; }
     if (state === 2 || (state === 3 && list.length === 0)) { showEmpty('未找到歌词'); return; }
 
-    buildLines(list, sameSong);
+    buildLines(list);
     updateStatus();
   }
 
@@ -428,8 +428,6 @@ import { PlaybackClock } from './clock.js';
   const DECEL_PER_MS = 0.998;    // 惯性衰减（每毫秒）
   const DRAG_THRESHOLD = 6;      // 超过多少像素才算拖动（区分点击）
 
-  // ---- 间奏点 ----
-  const INTERLUDE_MIN_MS = 3500; // 空档超过这个长度才显示间奏点
 
   const reduceMotion = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -471,29 +469,29 @@ import { PlaybackClock } from './clock.js';
     emptyEl.classList.remove('hidden');
   }
 
-  function buildLines(list, keepPosition) {
+  function buildLines(list) {
+    // 数据准备（空值兜底 / 切词 / 间奏区间）在 lyrics-data.js 里完成，
+    // 这里只负责把结构变成 DOM。
+    const prepared = prepareLines(list);
+    hasTertiary = prepared.hasTertiary;
+
     const frag = document.createDocumentFragment();
     const next = [];
-    hasTertiary = false;
 
-    list.forEach((l, i) => {
+    for (const p of prepared.lines) {
       const node = document.createElement('div');
       node.className = 'line';
-      node.dataset.i = i;
+      node.dataset.i = p.index;
 
       const primary = document.createElement('div');
       primary.className = 'line-primary';
 
       let syls = null;
-      if (l.hasWordByWord === true && Array.isArray(l.primarySyllables) && l.primarySyllables.length) {
+      if (p.wordByWord) {
         const spans = [];
-        for (const s of l.primarySyllables) {
-          const text = typeof s.text === 'string' ? s.text : '';
-          if (!text) continue;                       // 跳过空片段，避免不可见 span
-
-          // 一个音节可能包含整句（无空格的长句）：拆成可换行的片段，避免撑破屏幕
+        for (const s of p.syllables) {
           const els = [];
-          for (const token of tokenize(text)) {
+          for (const token of s.tokens) {
             const el = document.createElement('span');
             el.className = 'syl';
             el.textContent = token.t;
@@ -508,8 +506,8 @@ import { PlaybackClock } from './clock.js';
 
           if (els.length) {
             spans.push({
-              start: Number(s.startMs) || 0,
-              end: Number(s.endMs),
+              start: s.start,
+              end: s.end,
               els,
               w: 0,
               vx: 0,
@@ -518,42 +516,36 @@ import { PlaybackClock } from './clock.js';
             });
           }
         }
+
         if (spans.length) {
           node.classList.add('k');
           syls = spans;
         } else {
-          primary.textContent = l.primary;
+          primary.textContent = p.primary;
         }
       } else {
-        primary.textContent = l.primary;
+        primary.textContent = p.primary;
       }
 
       node.appendChild(primary);
 
-      if (l.secondary) {
+      if (p.secondary) {
         const sec = document.createElement('div');
         sec.className = 'line-secondary';
-        sec.textContent = l.secondary;
+        sec.textContent = p.secondary;
         node.appendChild(sec);
       }
 
-      if (l.tertiary) {
+      if (p.tertiary) {
         const ter = document.createElement('div');
         ter.className = 'line-tertiary';
-        ter.textContent = l.tertiary;
+        ter.textContent = p.tertiary;
         node.appendChild(ter);
-        hasTertiary = true;
       }
 
-      // 长空档 → 在本行上方插入间奏点（三点呼吸）
-      const startMs = Number(l.startMs) || 0;
-      const prevLine = next[next.length - 1];
-      const prevEnd = prevLine
-        ? (prevLine.end === null ? prevLine.start : prevLine.end)
-        : 0;
+      // 间奏点（三颗呼吸点），属于本行的 DOM，使行高/层次/模糊自动生效
       let gapInfo = null;
-
-      if (startMs - prevEnd >= INTERLUDE_MIN_MS) {
+      if (p.gap) {
         const dotsEl = document.createElement('div');
         dotsEl.className = 'interlude';
         const dots = [];
@@ -563,13 +555,13 @@ import { PlaybackClock } from './clock.js';
           dots.push(dot);
         }
         node.insertBefore(dotsEl, node.firstChild);
-        gapInfo = { start: prevEnd, end: startMs, el: dotsEl, dots, lastP: [null, null, null] };
+        gapInfo = { start: p.gap.start, end: p.gap.end, el: dotsEl, dots, lastP: [null, null, null] };
       }
 
       frag.appendChild(node);
       next.push({
-        start: startMs,
-        end: (l.endMs === null || l.endMs === undefined) ? null : Number(l.endMs),
+        start: p.start,
+        end: p.end,
         node, primary, syls, gap: gapInfo,
         h: 0, natural: 0, total: 0, fade: 12,
         front: NaN, fillAll: null,
@@ -577,7 +569,7 @@ import { PlaybackClock } from './clock.js';
         needsWrite: true,
         spring: new Spring(SPRING_TICK)
       });
-    });
+    }
 
     track.innerHTML = '';
     track.appendChild(frag);
@@ -606,38 +598,6 @@ import { PlaybackClock } from './clock.js';
         applyLayout(layoutAnchor < 0 ? a : layoutAnchor, 'instant');
       });
     }
-  }
-
-  // 把音节文本按空白切词；gap 表示该词后面是空格、强制换行点（wbr）还是不换行。
-  // 空格必须作为 span 之外的文本节点，才能成为真正的换行机会。
-  function tokenize(text) {
-    const parts = text.match(/\s+|\S+/gu);
-    if (!parts) return [];
-
-    const out = [];
-
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      if (/^\s+$/.test(part)) continue;   // 空白作为前一个词的 gap 处理
-
-      const next = parts[i + 1];
-      const gap = next && /^\s+$/.test(next) ? ' ' : '';
-
-      const chars = Array.from(part);
-      const chunks = [];
-      if (chars.length <= 16) {
-        chunks.push(part);
-      } else {
-        for (let j = 0; j < chars.length; j += 16) chunks.push(chars.slice(j, j + 16).join(''));
-      }
-
-      for (let j = 0; j < chunks.length; j++) {
-        const last = j === chunks.length - 1;
-        out.push({ t: chunks[j], gap: last ? gap : 'wbr' });
-      }
-    }
-
-    return out;
   }
 
   function measureLines() {

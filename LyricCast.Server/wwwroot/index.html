@@ -959,6 +959,73 @@ body[data-conn=connecting] .signal {
     }
   };
 
+  // src/lyrics-data.js
+  var INTERLUDE_MIN_MS = 3500;
+  function tokenize(text) {
+    const parts = text.match(/\s+|\S+/gu);
+    if (!parts) return [];
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (/^\s+$/.test(part)) continue;
+      const next = parts[i + 1];
+      const gap = next && /^\s+$/.test(next) ? " " : "";
+      const chars = Array.from(part);
+      const chunks = [];
+      if (chars.length <= 16) {
+        chunks.push(part);
+      } else {
+        for (let j = 0; j < chars.length; j += 16) chunks.push(chars.slice(j, j + 16).join(""));
+      }
+      for (let j = 0; j < chunks.length; j++) {
+        const last = j === chunks.length - 1;
+        out.push({ t: chunks[j], gap: last ? gap : "wbr" });
+      }
+    }
+    return out;
+  }
+  function prepareLines(list) {
+    const lines = [];
+    let hasTertiary = false;
+    const source = Array.isArray(list) ? list : [];
+    for (let i = 0; i < source.length; i++) {
+      const l = source[i] || {};
+      const start = Number(l.startMs) || 0;
+      const end = l.endMs === null || l.endMs === void 0 ? null : Number(l.endMs);
+      let syllables = [];
+      if (l.hasWordByWord === true && Array.isArray(l.primarySyllables) && l.primarySyllables.length) {
+        for (const s of l.primarySyllables) {
+          const text = typeof s.text === "string" ? s.text : "";
+          if (!text) continue;
+          const tokens = tokenize(text);
+          if (!tokens.length) continue;
+          syllables.push({
+            start: Number(s.startMs) || 0,
+            end: Number(s.endMs),
+            text,
+            tokens
+          });
+        }
+      }
+      const prev = lines[lines.length - 1];
+      const prevEnd = prev ? prev.end === null ? prev.start : prev.end : 0;
+      const gap = start - prevEnd >= INTERLUDE_MIN_MS ? { start: prevEnd, end: start } : null;
+      if (l.tertiary) hasTertiary = true;
+      lines.push({
+        index: i,
+        start,
+        end,
+        primary: typeof l.primary === "string" ? l.primary : "",
+        secondary: l.secondary || null,
+        tertiary: l.tertiary || null,
+        wordByWord: syllables.length > 0,
+        syllables,
+        gap
+      });
+    }
+    return { lines, hasTertiary };
+  }
+
   // src/app.js
   (() => {
     const $ = (id) => document.getElementById(id);
@@ -1300,7 +1367,6 @@ body[data-conn=connecting] .signal {
       const json = JSON.stringify(payload);
       if (json === lastLyricsJson) return;
       lastLyricsJson = json;
-      const sameSong = payload.songKey && payload.songKey === lyricsKey;
       lyricsKey = payload.songKey || "";
       stale = payload.matchesCurrentSong === false;
       stage.classList.toggle("stale", stale);
@@ -1318,7 +1384,7 @@ body[data-conn=connecting] .signal {
         showEmpty("未找到歌词");
         return;
       }
-      buildLines(list, sameSong);
+      buildLines(list);
       updateStatus();
     }
     const ALIGN_RATIO = 0.38;
@@ -1334,7 +1400,6 @@ body[data-conn=connecting] .signal {
     const RUBBER = 0.55;
     const DECEL_PER_MS = 0.998;
     const DRAG_THRESHOLD = 6;
-    const INTERLUDE_MIN_MS = 3500;
     const reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
     let layoutAnchor = -1;
     let styleLine = -999;
@@ -1365,24 +1430,23 @@ body[data-conn=connecting] .signal {
       emptyEl.textContent = text;
       emptyEl.classList.remove("hidden");
     }
-    function buildLines(list, keepPosition) {
+    function buildLines(list) {
+      const prepared = prepareLines(list);
+      hasTertiary = prepared.hasTertiary;
       const frag = document.createDocumentFragment();
       const next = [];
-      hasTertiary = false;
-      list.forEach((l, i) => {
+      for (const p of prepared.lines) {
         const node = document.createElement("div");
         node.className = "line";
-        node.dataset.i = i;
+        node.dataset.i = p.index;
         const primary = document.createElement("div");
         primary.className = "line-primary";
         let syls = null;
-        if (l.hasWordByWord === true && Array.isArray(l.primarySyllables) && l.primarySyllables.length) {
+        if (p.wordByWord) {
           const spans = [];
-          for (const s of l.primarySyllables) {
-            const text = typeof s.text === "string" ? s.text : "";
-            if (!text) continue;
+          for (const s of p.syllables) {
             const els = [];
-            for (const token of tokenize(text)) {
+            for (const token of s.tokens) {
               const el = document.createElement("span");
               el.className = "syl";
               el.textContent = token.t;
@@ -1394,8 +1458,8 @@ body[data-conn=connecting] .signal {
             }
             if (els.length) {
               spans.push({
-                start: Number(s.startMs) || 0,
-                end: Number(s.endMs),
+                start: s.start,
+                end: s.end,
                 els,
                 w: 0,
                 vx: 0,
@@ -1408,30 +1472,26 @@ body[data-conn=connecting] .signal {
             node.classList.add("k");
             syls = spans;
           } else {
-            primary.textContent = l.primary;
+            primary.textContent = p.primary;
           }
         } else {
-          primary.textContent = l.primary;
+          primary.textContent = p.primary;
         }
         node.appendChild(primary);
-        if (l.secondary) {
+        if (p.secondary) {
           const sec = document.createElement("div");
           sec.className = "line-secondary";
-          sec.textContent = l.secondary;
+          sec.textContent = p.secondary;
           node.appendChild(sec);
         }
-        if (l.tertiary) {
+        if (p.tertiary) {
           const ter = document.createElement("div");
           ter.className = "line-tertiary";
-          ter.textContent = l.tertiary;
+          ter.textContent = p.tertiary;
           node.appendChild(ter);
-          hasTertiary = true;
         }
-        const startMs = Number(l.startMs) || 0;
-        const prevLine = next[next.length - 1];
-        const prevEnd = prevLine ? prevLine.end === null ? prevLine.start : prevLine.end : 0;
         let gapInfo = null;
-        if (startMs - prevEnd >= INTERLUDE_MIN_MS) {
+        if (p.gap) {
           const dotsEl = document.createElement("div");
           dotsEl.className = "interlude";
           const dots = [];
@@ -1441,12 +1501,12 @@ body[data-conn=connecting] .signal {
             dots.push(dot);
           }
           node.insertBefore(dotsEl, node.firstChild);
-          gapInfo = { start: prevEnd, end: startMs, el: dotsEl, dots, lastP: [null, null, null] };
+          gapInfo = { start: p.gap.start, end: p.gap.end, el: dotsEl, dots, lastP: [null, null, null] };
         }
         frag.appendChild(node);
         next.push({
-          start: startMs,
-          end: l.endMs === null || l.endMs === void 0 ? null : Number(l.endMs),
+          start: p.start,
+          end: p.end,
           node,
           primary,
           syls,
@@ -1464,7 +1524,7 @@ body[data-conn=connecting] .signal {
           needsWrite: true,
           spring: new Spring(SPRING_TICK)
         });
-      });
+      }
       track.innerHTML = "";
       track.appendChild(frag);
       lines = next;
@@ -1486,29 +1546,6 @@ body[data-conn=connecting] .signal {
           applyLayout(layoutAnchor < 0 ? a : layoutAnchor, "instant");
         });
       }
-    }
-    function tokenize(text) {
-      const parts = text.match(/\s+|\S+/gu);
-      if (!parts) return [];
-      const out = [];
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        if (/^\s+$/.test(part)) continue;
-        const next = parts[i + 1];
-        const gap = next && /^\s+$/.test(next) ? " " : "";
-        const chars = Array.from(part);
-        const chunks = [];
-        if (chars.length <= 16) {
-          chunks.push(part);
-        } else {
-          for (let j = 0; j < chars.length; j += 16) chunks.push(chars.slice(j, j + 16).join(""));
-        }
-        for (let j = 0; j < chunks.length; j++) {
-          const last = j === chunks.length - 1;
-          out.push({ t: chunks[j], gap: last ? gap : "wbr" });
-        }
-      }
-      return out;
     }
     function measureLines() {
       viewH = Math.max(1, viewport.clientHeight);

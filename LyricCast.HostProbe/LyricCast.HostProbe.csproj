@@ -8,13 +8,14 @@
 		<AssemblyName>LyricCast.HostProbe</AssemblyName>
 		<RootNamespace>LyricCast.HostProbe</RootNamespace>
 		<Version>0.2.0</Version>
-		<Authors>LyricCast</Authors>
-		<Company>LyricCast</Company>
+		<Authors>FrandreJoestar</Authors>
+		<Company>FrandreJoestar</Company>
+		<Copyright>Copyright © 2026 FrandreJoestar</Copyright>
 		<!--
 		    必须设置 RepositoryUrl：宿主 PluginItemControl 会把该字符串绑定到 Uri 类型属性，
 		    空字符串会在打开“设置 → 插件”时抛 ArgumentException（已实测导致宿主未处理异常退出）。
 		-->
-		<RepositoryUrl>https://github.com/LyricCast/LyricCast</RepositoryUrl>
+		<RepositoryUrl>https://github.com/FrandreJoestar/LyricCast</RepositoryUrl>
 		<NoWarn>$(NoWarn);MSB3277;NETSDK1206</NoWarn>
 	</PropertyGroup>
 
