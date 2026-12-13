@@ -1,15 +1,16 @@
 # LyricCast Handoff
 
-> 交接时间：2026-12-08
-> 当前阶段：Step 9.2（设备配对与凭证系统）已完成实现、安全测试、功能回归、`.blp` 构建与报告，剩余少量回归项与真实手机验证。
+> 交接时间：2026-12-13（最近一次更新）
+> 当前阶段：前端模块化 S1–S10 完成；播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移；19 种语言文案补齐。
+> 剩余：**真机复测（手机/Pad 需重新配对）**、Ordinary-LRC 降级回归、插件禁用/启用/卸载回归。
 
 ---
 
 ## 1. 一句话现状
 
-LyricCast 已从"共享 AccessToken"迁移为"首次 8 位配对码 + 30 天设备凭证（HttpOnly Cookie）+ 过渡期旧令牌"的完整设备授权体系；真实宿主上配对、撤销、WS、多客户端、seek/逐字回归均通过；Release `.blp` 已重建并部署；代码已推送到 GitHub。
-
-**用户分工：真实手机测试由用户本人完成，不要替用户宣称已完成。**
+`main` 已推送到 `6c86d99`。当前代码包含三块近期工作：**前端模块化（S1–S10 完成）**、
+**播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移表**、**19 种语言文案补齐**。
+剩下的是**真机复测**（手机/Pad 需重新配对）与几项常规回归。
 
 ---
 
@@ -126,7 +127,7 @@ Remove-Item $stage -Recurse -Force
 
 ---
 
-## 4.5 播放时钟与歌词回弹修复（2026-12-09，未提交）
+## 4.5 播放时钟与歌词回弹修复（2026-12-09）
 
 问题：真机歌词偶发回弹（向前→突然后退→再向前）。完整调查与数据见 `docs\reports\LyricCast_PlaybackClock_Investigation_Report.md`。
 
@@ -199,7 +200,7 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 
 ---
 
-## 4.7 切歌后固定滞后修复（2026-12-10，未完成真机复测）
+## 4.7 切歌后固定滞后修复（2026-12-10，已真机验证）
 
 真机（网易云）现象：切歌后固定滞后约 470ms，手动 seek 一次即永久恢复。
 
@@ -218,7 +219,7 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
 
 ---
 
-## 4.8 前端模块化 S1（2026-12-10）
+## 4.8 前端模块化 S1–S10（2026-12-10，已完成）
 
 `LyricCast.Server/wwwroot/index.html` 改为**构建产物**，源码在 `LyricCast.Server/frontend/`：
 
@@ -278,6 +279,26 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
 
 ---
 
+## 4.9 本次工作总览（2026-12-10 ~ 12-13）
+
+按主题归档，细节见对应报告：
+
+| 主题 | 关键点 | 文档 |
+|---|---|---|
+| **前端模块化 S1–S10** | 源码拆到 `LyricCast.Server/frontend/`（9 个 JS + 8 个 CSS），esbuild 打包后**仍内联成单个 `index.html`**（保持 1 个请求）；`wwwroot/index.html` 是产物 | `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5 |
+| **歌词回弹 / 时钟** | 服务端属性白名单、`ResolvePosition` 位置连续性、`Project()`、逐条到达延迟补偿、`?diag=1` 诊断、客户端 trim | `docs/reports/LyricCast_PlaybackClock_Investigation_Report.md` |
+| **位置跟随策略** | 改为「**自由运行 + 阈值内忽略**」（对齐宿主 `NowPlayingCanvas` 的做法），新增 `PositionFollowThresholdMs`（默认 400，0=总是跟随） | 同上 §12.9 |
+| **播放器档案偏移** | 按 `PlayerIdHelper` 分类自动偏移：Apple Music +1000ms、**网易云 +275ms（实测）**、其它 0；`UseSourceProfile` 默认开，`PositionOffsetMs` 作为叠加微调 | 同上 §12.9 |
+| **i18n** | 新增设置的三条文案补齐到 19 个 `Langs/*.json` | 提交 `6c86d99` |
+
+**改页面的入口**：`LyricCast.Server/frontend/`（`npm ci && npm run build` → 覆盖 `wwwroot/index.html`）。
+`Langs` 随构建复制到 `bin`，**改完必须重新 `dotnet build` 再部署**。
+
+**本机当前配置**（`plugins/LyricCast.Plugin/config/config.json`，未入库）：
+`PositionOffsetMs=0`、`UseSourceProfile=true`（即网易云走档案 +275ms）。
+
+---
+
 ## 5. 已验证（可复述）
 
 - `Tools/PairingProbe`：52/52 PASS（P1–P9、D1–D9、A1–A8、W1–W8；含 6 并发只成功 1 个、损坏文件保留、管理限速、过期设备重启后仍无效）
@@ -301,7 +322,10 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
 
 按优先级：
 
-1. **真实手机测试（用户负责，未验证）**
+1. **真实手机/Pad 测试（用户负责，未验证）**
+   - ⚠️ 受测试影响，插件目录 `devices/devices.json` 中的真机凭证已被清理，**需要重新配对**
+     （`http://127.0.0.1:41234/admin` 取 8 位配对码）
+   - 客户端 `?diag=1` 面板里的「歌词偏移」需**复位为 0**（现在由播放器档案自动给网易云 +275ms）
    - 首次访问配对、刷新保持、关闭浏览器重开仍有效、撤销后回落配对
    - 不要用 CDP 结果替代真机结论
    - **歌词回弹 / 时延诊断**：手机打开 `http://<IP>:41234/?diag=1` 连续播放 3 分钟 → 导出 CSV → `node Tools\PlaybackClockDiagnostics\analyze-diag.mjs <csv>`；重点看 `compensation active ratio` 与 `RTT max`（步骤见报告 §12.4）
@@ -366,10 +390,11 @@ pwsh -NoProfile -File Tools\Step5Artifacts\cdp-pairing-check.ps1
 ## 9. Git 状态
 
 - 远程：`https://github.com/FrandreJoestar/LyricCast.git`
-- 分支：`main`
-- 最近提交：`ca56d6a Add pairing-based device authentication and current plugin implementation`
-- 工作区：干净（文档已归入 `docs\`，诊断脚本归入 `Tools\`）
-- 已排除：上游 `BetterLyrics/`、旧原型 `LyricCast/`、所有 `bin/obj`、日志、配置与设备文件
+- 分支：`main`，最新提交 **`6c86d99`**（i18n），工作区干净、与 origin 同步
+- 近期提交轨迹：`4aa9e8b` S6 → `c7bff13` S5 → `f24a804` S7 → `ac5f0a8` S9 → `2db77fb` S10 →
+  `8ee7834` 自由运行策略 → `38f2887` 偏移不被吃掉 → `06fd6af` 播放器档案 → `6c86d99` i18n
+- 已排除：上游 `BetterLyrics/`、旧原型 `LyricCast/`、`bin/obj`、日志、配置与设备文件、
+  `frontend/node_modules`
 
 ---
 
