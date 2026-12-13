@@ -1,16 +1,18 @@
 # LyricCast Handoff
 
 > 交接时间：2026-12-13（最近一次更新）
-> 当前阶段：前端模块化 S1–S10 完成；播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移；19 种语言文案补齐。
+> 当前阶段：前端模块化 S1–S10 完成；播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移；19 种语言文案补齐；
+> 修掉「手动滑动后远处歌词不显示/一直模糊」（§4.10，未提交）。
 > 剩余：**真机复测（手机/Pad 需重新配对）**、Ordinary-LRC 降级回归、插件禁用/启用/卸载回归。
 
 ---
 
 ## 1. 一句话现状
 
-`main` 已推送到 `6c86d99`。当前代码包含三块近期工作：**前端模块化（S1–S10 完成）**、
-**播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移表**、**19 种语言文案补齐**。
-剩下的是**真机复测**（手机/Pad 需重新配对）与几项常规回归。
+`main` 已推到 `087ddb6`（docs）。当前代码包含：**前端模块化（S1–S10 完成）**、
+**播放位置策略改为「自由运行 + 阈值内忽略」并加播放器档案偏移表**、**19 种语言文案补齐**，
+以及**未提交的渲染层修复 §4.10**（手动滚动后远处行不显示 / 一直模糊）。
+剩下的是**真机复测**（手机/Pad 需重新配对，且需先部署新 DLL）与几项常规回归。
 
 ---
 
@@ -296,6 +298,47 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
 
 **本机当前配置**（`plugins/LyricCast.Plugin/config/config.json`，未入库）：
 `PositionOffsetMs=0`、`UseSourceProfile=true`（即网易云走档案 +275ms）。
+
+---
+
+## 4.10 手动滚动后远处歌词不显示（2026-12-13，前端 bug 修复）
+
+真机现象：手指手动上下滑动后，滑到屏幕里的**靠前/靠后的歌词仍然模糊、甚至完全不显示**（看着像“没加载”）。
+数据全在客户端，与协议 / 服务端 / 时钟无关。
+
+根因（两个，都在 `frontend/src/renderer.js`）：
+
+1. `setScrollOffset` → `_invalidateNear()` 只把**焦点行 ±11 行**标记 `needsWrite`，所以手动位移只重写了
+   附近行的 transform；远处行仍带着旧的 `manualOffset`，被“落在了原地”（所以滑过去看到的是旧的/空的）。
+2. 层次（`--o` 透明度 / `--b` 模糊 / `visibility:hidden`）用的是**行索引到播放行的距离**，
+   而且只在播放行变化时才重算。滚到 d≥2 的行就是模糊、d≥6 直接隐藏 → 永远看不清。
+
+修复：
+
+- `setScrollOffset` 改用 `scrollDirty` 标记：位移变化的那一帧**整轨所有行**重写 transform（`stepSprings`）。
+- 新增 `_tierLine(base)`：平时返回播放行；手动滚动（`manualOffset≠0`）时返回**视觉焦点行**
+  （屏幕上最靠近 38% 关键线的那一行，用 `spring.value + manualOffset + h/2` 算），
+  并用 `TIER_HYST = 0.25` 行距做迟滞，避免相邻行之间来回跳。
+- `applyTiers` 从「`posLine` 变化时」改为「焦点行变化时」触发（`tierAnchor`），
+  与「已播完」填充的 `styleLine` 解耦。
+- CSS：`.viewport.manual .line{transition-duration:.12s}`——手动滚动时层次跟着手指走，
+  不再是 0.45s 的淡入/去模糊（滑过去看到“还在模糊”的另一个原因）。
+
+验证（本地夹具 + headless Edge，不依赖宿主）：
+
+```powershell
+node Tools\PlaybackClockDiagnostics\ui-harness.mjs   # 假 WS 服务:41999
+pwsh -NoProfile -File Tools\PlaybackClockDiagnostics\cdp-ui-scroll.ps1
+```
+
+新增回归脚本 `Tools/PlaybackClockDiagnostics/cdp-ui-scroll.ps1`（16 项）：滚轮向后 / 手指拖动向前 /
+惯性滑动三种场景下，断言「可读区内没有 hidden 行、没有 opacity<0.09 的行、焦点行 opacity≥0.95 且无 blur」
+以及停手后回到自动跟随。修复前 5 项 FAIL，修复后 **16/16 PASS**。
+回归：`cdp-ui-func.ps1` 9/9 PASS（含行间距 spread=0）、`cdp-ui-check.ps1` 60.1fps / 模糊层 6 / 0 错误；
+拖动期间实测帧间隔 p50 16.7ms、p95 16.8ms（整轨每帧写 transform 没有代价问题）。
+
+产物已重新构建（`npm run build` → `wwwroot/index.html` 85.3 KB），`dotnet build -c Release` 0 错误；
+**需停宿主 → 复制 DLL → 重启宿主后才生效**（HTML 内嵌在 `LyricCast.Server.dll` 里）。
 
 ---
 

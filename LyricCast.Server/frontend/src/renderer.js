@@ -20,6 +20,7 @@ const LOOKAHEAD_MS = 80;       // 滚动略微提前（仅用于滚动锚点，�
 const SWEEP_FADE_EM = 0.55;    // 遮罩软边宽度（以主字号 em 计）
 const BLUR_MAX = 3;            // 最远行的模糊上限（px）
 const NEAR_RANGE = 9;          // 只有焦点附近的行跑弹簧动画
+const TIER_HYST = 0.25;        // 手动滚动时「视觉焦点行」切换的迟滞（以行距为单位）
 
 const SPRING_TICK = { stiffness: 170, damping: 26, mass: 1 };
 const SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
@@ -42,14 +43,18 @@ export class LyricsRenderer {
     this.activeIndex = -1;
 
     this.layoutAnchor = -1;
-    this.styleLine = -999;       // 上一次应用层次/填充的行
+    this.styleLine = -999;       // 上一次应用「已播完」填充的行
+    this.tierAnchor = -999;      // 上一次应用层次（透明度/模糊/隐藏）的行
     this.layoutReady = false;
     this.gapPx = 24;
+    this.pitch = 80;             // 平均行距（行高 + 行间隙），迟滞判定用
     this.viewH = 0;
 
     this.gapLine = -1;           // 当前正在播放的间奏点所在行
 
     this.manualOffset = 0;       // 用户滚动位移（叠加在每行 transform 上）
+    this.tierVisLine = -1;       // 手动滚动时上一次的视觉焦点行（用于迟滞）
+    this.scrollDirty = false;    // 位移变化标记：整轨所有行都要重写 transform
     this.manualBounds = { min: 0, max: 0 };
     this.userScrolling = false;  // 用户接管滚动时暂停自动布局
     this.seekPending = false;    // 下一帧强制重排
@@ -122,6 +127,9 @@ export class LyricsRenderer {
     this.lines = [];
     this.activeIndex = -1;
     this.styleLine = -999;
+    this.tierAnchor = -999;
+    this.tierVisLine = -1;
+    this.scrollDirty = false;
     this.layoutAnchor = -1;
     this.layoutReady = false;
     this.track.innerHTML = '';
@@ -248,6 +256,8 @@ export class LyricsRenderer {
     this.measure();
     const a = Math.max(0, this.lineAt(nowMs));
     this.styleLine = -1;
+    this.tierAnchor = a;
+    this.tierVisLine = -1;
     this.applyTiers(a);
     this.applyLayout(a, 'instant');
     this.settleUpTo(a);
@@ -269,6 +279,8 @@ export class LyricsRenderer {
   reset() {
     this.activeIndex = -1;
     this.styleLine = -999;
+    this.tierAnchor = -999;
+    this.tierVisLine = -1;
     for (const l of this.lines) { l.front = NaN; l.fillAll = null; }
     this.requestSeekLayout();
   }
@@ -314,6 +326,14 @@ export class LyricsRenderer {
       }
     }
 
+    // 平均行距（行高差别很大，用均值足够）
+    let sum = 0;
+    let cnt = 0;
+    for (const l of this.lines) {
+      if (l.h > 0) { sum += l.h; cnt++; }
+    }
+    this.pitch = Math.max(24, (cnt ? sum / cnt : 28) + this.gapPx);
+
     this.layoutReady = true;
   }
 
@@ -333,18 +353,47 @@ export class LyricsRenderer {
     this.userScrolling = !!value;
   }
 
-  /** 用户滚动位移（px）。正值把内容整体下移。 */
+  /** 用户滚动位移（px）。正值把内容整体下移（露出更早的歌词）。 */
   setScrollOffset(px) {
     if (px === this.manualOffset) return;
     this.manualOffset = px;
-    this._invalidateNear();
+    // 位移会改变**每一行**的 transform（不只是焦点附近的行）。
+    // 只标记附近行会让远处行留在原地，滑过去看到的就是「旧的/空白」歌词。
+    this.scrollDirty = true;
   }
 
-  _invalidateNear() {
-    const a = this.layoutAnchor < 0 ? 0 : this.layoutAnchor;
-    const lo = Math.max(0, a - NEAR_RANGE - 2);
-    const hi = Math.min(this.lines.length - 1, a + NEAR_RANGE + 2);
-    for (let i = lo; i <= hi; i++) this.lines[i].needsWrite = true;
+  /** 某一行当前实际所在的中心 y（含弹簧位移与手动滚动位移） */
+  _visualCenter(l) {
+    return l.spring.value + this.manualOffset + l.h / 2;
+  }
+
+  /**
+   * 层次（透明度 / 模糊 / 是否绘制）应参照的行：
+   * 平时就是播放行；用户手动滚动后是「视觉焦点行」（屏幕上最靠近焦点线的那行），
+   * 否则滚到远处的歌词会因为 d>=6 被隐藏、d>=2 被模糊，看起来就是「没加载出来」。
+   */
+  _tierLine(base) {
+    if (!this.manualOffset || !this.lines.length) {
+      this.tierVisLine = -1;
+      return base;
+    }
+
+    const focusY = this.viewH * ALIGN_RATIO;
+    let best = base;
+    let bestD = Infinity;
+    for (let i = 0; i < this.lines.length; i++) {
+      const d = Math.abs(this._visualCenter(this.lines[i]) - focusY);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+
+    // 迟滞：当前焦点行仍然「够近」就不切，避免在相邻两行之间来回跳
+    const prev = this.tierVisLine;
+    if (prev >= 0 && prev < this.lines.length) {
+      const prevD = Math.abs(this._visualCenter(this.lines[prev]) - focusY);
+      if (prevD <= bestD + this.pitch * TIER_HYST) best = prev;
+    }
+    this.tierVisLine = best;
+    return best;
   }
 
   /** 以 anchor 为焦点，算出每行应该落在的视口内 y 坐标 */
@@ -443,10 +492,12 @@ export class LyricsRenderer {
   }
 
   stepSprings(dt) {
+    const all = this.scrollDirty;      // 手动滚动：整轨一起位移，远处行也必须重写
+    this.scrollDirty = false;
     for (let i = 0; i < this.lines.length; i++) {
       const l = this.lines[i];
       const moving = l.spring.settled ? false : l.spring.step(dt);
-      if (moving || l.needsWrite) {
+      if (moving || all || l.needsWrite) {
         const dy = l.spring.value + this.manualOffset - l.natural;
         l.lastDy = dy;
         l.node.style.transform =
@@ -608,20 +659,27 @@ export class LyricsRenderer {
       const far = this.layoutAnchor < 0 || Math.abs(anchor - this.layoutAnchor) > 2;
       const seek = this.seekPending || far;
       this.applyLayout(anchor, seek ? 'seek' : 'tick');
-      if (seek) this.styleLine = -999;      // 跳转/跨行太远：层次与填充整屏重算
+      if (seek) { this.styleLine = -999; this.tierAnchor = -999; }  // 跳转/跨行太远：层次与填充整屏重算
       this.seekPending = false;
     } else if (this.seekPending) {
       this.applyLayout(anchor, 'instant');
       this.styleLine = -999;
+      this.tierAnchor = -999;
       this.seekPending = false;
     }
 
-    // 层次与「已播完」状态只由真实位置驱动（与滚动解耦）；
+    // 「已播完」填充只由真实位置驱动（与滚动解耦）；
     // 空档期间当前行已经唱完，要把它补成整行点亮。
     if (posLine !== this.styleLine) {
       this.styleLine = posLine;
-      this.applyTiers(posLine >= 0 ? posLine : 0);
       this.settleUpTo(gap ? posLine + 1 : posLine);
+    }
+
+    // 层次跟着「视觉焦点」走：正常播放 = 播放行，手动滚动后 = 屏幕上正中的行。
+    const tierLine = this._tierLine(posLine >= 0 ? posLine : 0);
+    if (tierLine !== this.tierAnchor) {
+      this.tierAnchor = tierLine;
+      this.applyTiers(tierLine);
     }
 
     if (idx !== this.activeIndex) {

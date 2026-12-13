@@ -282,6 +282,9 @@ body:not(.has-translit) .pill {
   transform-origin: 0 50%;
   transition: opacity .45s ease, filter .45s ease;
 }
+.viewport.manual .line {
+  transition-duration: .12s;
+}
 .line.active {
   opacity: 1;
 }
@@ -1048,6 +1051,7 @@ body[data-conn=connecting] .signal {
   var SWEEP_FADE_EM = 0.55;
   var BLUR_MAX = 3;
   var NEAR_RANGE = 9;
+  var TIER_HYST = 0.25;
   var SPRING_TICK = { stiffness: 170, damping: 26, mass: 1 };
   var SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
   var LyricsRenderer = class {
@@ -1067,11 +1071,15 @@ body[data-conn=connecting] .signal {
       this.activeIndex = -1;
       this.layoutAnchor = -1;
       this.styleLine = -999;
+      this.tierAnchor = -999;
       this.layoutReady = false;
       this.gapPx = 24;
+      this.pitch = 80;
       this.viewH = 0;
       this.gapLine = -1;
       this.manualOffset = 0;
+      this.tierVisLine = -1;
+      this.scrollDirty = false;
       this.manualBounds = { min: 0, max: 0 };
       this.userScrolling = false;
       this.seekPending = false;
@@ -1143,6 +1151,9 @@ body[data-conn=connecting] .signal {
       this.lines = [];
       this.activeIndex = -1;
       this.styleLine = -999;
+      this.tierAnchor = -999;
+      this.tierVisLine = -1;
+      this.scrollDirty = false;
       this.layoutAnchor = -1;
       this.layoutReady = false;
       this.track.innerHTML = "";
@@ -1253,6 +1264,8 @@ body[data-conn=connecting] .signal {
       this.measure();
       const a = Math.max(0, this.lineAt(nowMs));
       this.styleLine = -1;
+      this.tierAnchor = a;
+      this.tierVisLine = -1;
       this.applyTiers(a);
       this.applyLayout(a, "instant");
       this.settleUpTo(a);
@@ -1270,6 +1283,8 @@ body[data-conn=connecting] .signal {
     reset() {
       this.activeIndex = -1;
       this.styleLine = -999;
+      this.tierAnchor = -999;
+      this.tierVisLine = -1;
       for (const l of this.lines) {
         l.front = NaN;
         l.fillAll = null;
@@ -1312,6 +1327,15 @@ body[data-conn=connecting] .signal {
           l.total = vx;
         }
       }
+      let sum = 0;
+      let cnt = 0;
+      for (const l of this.lines) {
+        if (l.h > 0) {
+          sum += l.h;
+          cnt++;
+        }
+      }
+      this.pitch = Math.max(24, (cnt ? sum / cnt : 28) + this.gapPx);
       this.layoutReady = true;
     }
     /** 用当前锚点重新落位 */
@@ -1327,17 +1351,43 @@ body[data-conn=connecting] .signal {
     setUserScrolling(value) {
       this.userScrolling = !!value;
     }
-    /** 用户滚动位移（px）。正值把内容整体下移。 */
+    /** 用户滚动位移（px）。正值把内容整体下移（露出更早的歌词）。 */
     setScrollOffset(px) {
       if (px === this.manualOffset) return;
       this.manualOffset = px;
-      this._invalidateNear();
+      this.scrollDirty = true;
     }
-    _invalidateNear() {
-      const a = this.layoutAnchor < 0 ? 0 : this.layoutAnchor;
-      const lo = Math.max(0, a - NEAR_RANGE - 2);
-      const hi = Math.min(this.lines.length - 1, a + NEAR_RANGE + 2);
-      for (let i = lo; i <= hi; i++) this.lines[i].needsWrite = true;
+    /** 某一行当前实际所在的中心 y（含弹簧位移与手动滚动位移） */
+    _visualCenter(l) {
+      return l.spring.value + this.manualOffset + l.h / 2;
+    }
+    /**
+     * 层次（透明度 / 模糊 / 是否绘制）应参照的行：
+     * 平时就是播放行；用户手动滚动后是「视觉焦点行」（屏幕上最靠近焦点线的那行），
+     * 否则滚到远处的歌词会因为 d>=6 被隐藏、d>=2 被模糊，看起来就是「没加载出来」。
+     */
+    _tierLine(base) {
+      if (!this.manualOffset || !this.lines.length) {
+        this.tierVisLine = -1;
+        return base;
+      }
+      const focusY = this.viewH * ALIGN_RATIO;
+      let best = base;
+      let bestD = Infinity;
+      for (let i = 0; i < this.lines.length; i++) {
+        const d = Math.abs(this._visualCenter(this.lines[i]) - focusY);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      const prev = this.tierVisLine;
+      if (prev >= 0 && prev < this.lines.length) {
+        const prevD = Math.abs(this._visualCenter(this.lines[prev]) - focusY);
+        if (prevD <= bestD + this.pitch * TIER_HYST) best = prev;
+      }
+      this.tierVisLine = best;
+      return best;
     }
     /** 以 anchor 为焦点，算出每行应该落在的视口内 y 坐标 */
     computeTargets(anchor) {
@@ -1418,10 +1468,12 @@ body[data-conn=connecting] .signal {
       }
     }
     stepSprings(dt) {
+      const all = this.scrollDirty;
+      this.scrollDirty = false;
       for (let i = 0; i < this.lines.length; i++) {
         const l = this.lines[i];
         const moving = l.spring.settled ? false : l.spring.step(dt);
-        if (moving || l.needsWrite) {
+        if (moving || all || l.needsWrite) {
           const dy = l.spring.value + this.manualOffset - l.natural;
           l.lastDy = dy;
           l.node.style.transform = "translate3d(0," + dy.toFixed(2) + "px,0) scale(" + l.scale + ")";
@@ -1550,17 +1602,25 @@ body[data-conn=connecting] .signal {
         const far = this.layoutAnchor < 0 || Math.abs(anchor - this.layoutAnchor) > 2;
         const seek = this.seekPending || far;
         this.applyLayout(anchor, seek ? "seek" : "tick");
-        if (seek) this.styleLine = -999;
+        if (seek) {
+          this.styleLine = -999;
+          this.tierAnchor = -999;
+        }
         this.seekPending = false;
       } else if (this.seekPending) {
         this.applyLayout(anchor, "instant");
         this.styleLine = -999;
+        this.tierAnchor = -999;
         this.seekPending = false;
       }
       if (posLine !== this.styleLine) {
         this.styleLine = posLine;
-        this.applyTiers(posLine >= 0 ? posLine : 0);
         this.settleUpTo(gap ? posLine + 1 : posLine);
+      }
+      const tierLine = this._tierLine(posLine >= 0 ? posLine : 0);
+      if (tierLine !== this.tierAnchor) {
+        this.tierAnchor = tierLine;
+        this.applyTiers(tierLine);
       }
       if (idx !== this.activeIndex) {
         if (this.activeIndex >= 0 && lines[this.activeIndex]) lines[this.activeIndex].node.classList.remove("active");

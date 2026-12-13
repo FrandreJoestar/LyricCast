@@ -42,6 +42,8 @@
     transform-origin:0 50%;
     transition:opacity .45s ease, filter .45s ease;
   }
+  /* 手动滚动时层次跟着手指走：过渡缩短，否则滑过去看到的是还在淡入/去模糊的行 */
+  .viewport.manual .line{transition-duration:.12s}
   .line.active{opacity:1}
 
   .line-primary{
