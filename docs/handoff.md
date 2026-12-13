@@ -237,7 +237,13 @@ npm run build     # → ../wwwroot/index.html（单文件，内联 CSS/JS）
   改到测量前应用；② `.track` 加 ResizeObserver 兜住字体/换行/音译开关引起的高度变化
   （顺带修掉「点音译开关不重排」的旧 bug）。
   回归：7/7 冒烟、60.1/60.2fps、`|diff|` p50 0.40ms、0 倒退、竖/横屏截图一致。
-- 后续 S6–S10（gesture / ambient+ui / diag / CSS）见
+- **S6 已完成**：`src/gesture.js`（`class ScrollGesture`，237 行）承载拖动/惯性/橡皮筋/
+  3s 恢复跟随，位移统一走 `renderer.setScrollOffset`；app.js 1034 → 858 行。
+  同轮修复**行间距根因**：`computeTargets` 向上推导时用了 `lines[i+1].h` 而非 `lines[i].h`，
+  相邻行高度不同时（译文换行）会累积错误间距 → 间歇性重叠（S1 之前就存在的老 bug）。
+  修复后相邻行 `pitch − h` 全部等于 gapPx（spread = 0）。
+  `cdp-ui-func.ps1` 新增「相邻行间距一致」不变量检查，8/8 PASS。
+- 后续 S7（ambient + ui + diag 合并）、S9（CSS）、S10（集成验收）见
   `docs/reports/LyricCast_Frontend_Modularization_Plan.md` §5。
 
 ---

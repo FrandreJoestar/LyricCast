@@ -1,7 +1,7 @@
 
-import { Spring } from './spring.js';
 import { PlaybackClock } from './clock.js';
 import { LyricsRenderer } from './renderer.js';
+import { ScrollGesture } from './gesture.js';
 
 (() => {
   const $ = id => document.getElementById(id);
@@ -57,6 +57,7 @@ import { LyricsRenderer } from './renderer.js';
 
   // 渲染层（只有它碰歌词 DOM；时间由 clock 传入）
   const renderer = new LyricsRenderer({ viewport, track, stage, emptyEl });
+  const gesture = new ScrollGesture({ viewport, renderer });
 
   // ---------------------------------------------------------------- 连接
 
@@ -414,26 +415,8 @@ import { LyricsRenderer } from './renderer.js';
   //
   // 播放时间仍完全由 LyricCast 的 PlaybackClock 提供，这里只消费 nowMs()。
 
-  // ---- 手势滚动 ----
-  // 手势回弹/回位用的软弹簧（renderer.js 内部有自己的同一组参数；S6 会把这里搬进 gesture.js）
-  const SPRING_SOFT = { stiffness: 90, damping: 15, mass: 0.9 };
-  const RESUME_MS = 3000;        // 停止操作多久后恢复自动跟随
-  const RUBBER = 0.55;           // 越界阻尼系数
-  const DECEL_PER_MS = 0.998;    // 惯性衰减（每毫秒）
-  const DRAG_THRESHOLD = 6;      // 超过多少像素才算拖动（区分点击）
-
-
-  let manual = false;                 // 用户接管滚动（暂停自动跟随）
-  let manualMode = 'idle';            // idle | drag | inertia | spring
-  let manualV = 0;                    // 惯性速度（px/s）
-  let manualSince = 0;                // 最后一次交互时间
-  let manualSpring = null;            // 在 class Spring 之后初始化
-  let dragState = null;
-  let wheelTimer = 0;
-  let manualReturning = false;
   let lastFrameAt = 0;
 
-  manualSpring = new Spring(SPRING_SOFT);
 
   // ---------------------------------------------------------------- 歌词渲染
 
@@ -448,164 +431,6 @@ import { LyricsRenderer } from './renderer.js';
    *       'instant' 立即落位（构建/旋转/resize）
    */
 
-  // ---------------------------------------------------------------- 手势滚动
-
-  /** 越界阻尼：拖出边界后越拉越紧，松手回弹 */
-  function rubberBand(v) {
-    const { min, max } = renderer.bounds;
-    const d = renderer.viewH || 600;
-    const band = x => (1 - 1 / ((x * RUBBER) / d + 1)) * d;
-    if (v > max) return max + band(v - max);
-    if (v < min) return min - band(min - v);
-    return v;
-  }
-
-  const clampManual = v =>
-    Math.min(renderer.bounds.max, Math.max(renderer.bounds.min, v));
-
-  function enterManual() {
-    manualSince = performance.now();
-    if (!manual) {
-      manual = true;
-      viewport.classList.add('manual');
-      renderer.setUserScrolling(true);
-    }
-  }
-
-  function springManualTo(target) {
-    manualMode = 'spring';
-    manualSpring.jump(renderer.scrollOffset);
-    manualSpring.setTarget(target, 0);
-  }
-
-  /** 松手：越界 → 回弹；有速度 → 惯性；否则静止 */
-  function releaseManual(v) {
-    const clamped = clampManual(renderer.scrollOffset);
-    if (Math.abs(clamped - renderer.scrollOffset) > 0.5) {
-      springManualTo(clamped);
-    } else if (Math.abs(v) > 60) {
-      manualMode = 'inertia';
-      manualV = v;
-    } else {
-      manualMode = 'idle';
-      manualV = 0;
-    }
-    manualSince = performance.now();
-  }
-
-  function stepManual(dt, tNow) {
-    if (!manual) return;
-
-    if (manualMode === 'inertia') {
-      renderer.setScrollOffset(renderer.scrollOffset + manualV * dt);
-      manualV *= Math.pow(DECEL_PER_MS, dt * 1000);
-
-      const clamped = clampManual(renderer.scrollOffset);
-      if (Math.abs(clamped - renderer.scrollOffset) > 1) {
-        renderer.setScrollOffset(rubberBand(renderer.scrollOffset));
-        springManualTo(clamped);
-      } else if (Math.abs(manualV) < 30) {
-        manualV = 0;
-        manualMode = 'idle';
-      }
-    } else if (manualMode === 'spring') {
-      if (!manualSpring.step(dt)) manualMode = 'idle';
-      renderer.setScrollOffset(manualSpring.value);
-    }
-
-    // 停手一段时间后恢复自动跟随（回位动画期间仍接管，避免和自动布局打架）
-    if (!manualReturning && manualMode !== 'drag' && tNow - manualSince > RESUME_MS) {
-      manualReturning = true;
-      manualV = 0;
-      springManualTo(0);
-      renderer.relayout('seek');
-    }
-
-    if (manualReturning && manualMode === 'idle') {
-      manualReturning = false;
-      renderer.setScrollOffset(0);
-      manual = false;
-      renderer.setUserScrolling(false);
-      viewport.classList.remove('manual');
-    }
-  }
-
-  // ---- 指针 / 滚轮 ----
-
-  function bindScrollGestures() {
-    viewport.addEventListener('pointerdown', e => {
-      if (!renderer.lineCount || e.button > 0) return;
-      if (manualMode === 'inertia' || manualMode === 'spring') {
-        manualSpring.jump(renderer.scrollOffset);
-        manualMode = 'drag';
-        manualV = 0;
-      }
-      dragState = { id: e.pointerId, y: e.clientY, base: renderer.scrollOffset, active: false, samples: [] };
-    });
-
-    viewport.addEventListener('pointermove', e => {
-      if (!dragState || e.pointerId !== dragState.id) return;
-
-      if (!dragState.active) {
-        if (Math.abs(e.clientY - dragState.y) < DRAG_THRESHOLD) return;
-        dragState.active = true;
-        dragState.y = e.clientY;
-        dragState.base = renderer.scrollOffset;
-        dragState.samples = [];
-        try { viewport.setPointerCapture(e.pointerId); } catch (err) { /* 指针已释放 */ }
-        viewport.classList.add('dragging');
-        manualMode = 'drag';
-        manualV = 0;
-      }
-
-      e.preventDefault();
-      enterManual();
-      renderer.setScrollOffset(rubberBand(dragState.base + (e.clientY - dragState.y)));
-
-      const now = performance.now();
-      dragState.samples.push({ t: now, y: e.clientY });
-      while (dragState.samples.length > 2 && now - dragState.samples[0].t > 100) dragState.samples.shift();
-    });
-
-    const finish = e => {
-      if (!dragState || e.pointerId !== dragState.id) return;
-      let v = 0;
-      if (dragState.active) {
-        const s = dragState.samples;
-        const first = s[0], last = s[s.length - 1];
-        if (first && last && last.t > first.t && performance.now() - last.t < 80) {
-          v = ((last.y - first.y) / (last.t - first.t)) * 1000;
-        }
-        releaseManual(e.type === 'pointercancel' ? 0 : v);
-      }
-      dragState = null;
-      viewport.classList.remove('dragging');
-    };
-    viewport.addEventListener('pointerup', finish);
-    viewport.addEventListener('pointercancel', finish);
-
-    // 滚轮 / 触控板：累积位移，停手后走同一套回弹/惯性逻辑
-    viewport.addEventListener('wheel', e => {
-      if (!renderer.lineCount) return;
-      e.preventDefault();
-      const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? renderer.viewH : 1;
-      enterManual();
-      if (manualMode === 'inertia' || manualMode === 'spring') {
-        manualSpring.jump(renderer.scrollOffset);
-      }
-      manualMode = 'idle';
-      manualV = 0;
-      renderer.setScrollOffset(rubberBand(renderer.scrollOffset - e.deltaY * k));
-
-      clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(() => {
-        const clamped = clampManual(renderer.scrollOffset);
-        if (Math.abs(clamped - renderer.scrollOffset) > 0.5) springManualTo(clamped);
-      }, 140);
-    }, { passive: false });
-  }
-
-
   // ---------------------------------------------------------------- 每帧
 
   // 只负责「推进手势 + 把播放位置交给渲染层」。时间来自 PlaybackClock。
@@ -614,7 +439,7 @@ import { LyricsRenderer } from './renderer.js';
     const dt = lastFrameAt ? Math.min(0.05, Math.max(0, (tNow - lastFrameAt) / 1000)) : 0;
     lastFrameAt = tNow;
 
-    stepManual(dt, tNow);
+    gesture.step(dt, tNow);
     renderer.update(dt, clock.nowMs());
 
     raf = requestAnimationFrame(frame);
@@ -624,7 +449,6 @@ import { LyricsRenderer } from './renderer.js';
   // ---------------------------------------------------------------- 交互
 
   cover.addEventListener('load', () => applyAmbient(cover));
-  bindScrollGestures();
 
   $('pair').addEventListener('click', pair);
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') pair(); });
@@ -1005,7 +829,7 @@ import { LyricsRenderer } from './renderer.js';
       ui: () => {
         const t = clock.nowMs();
         return {
-          manual: manual, mode: manualMode, offset: Math.round(renderer.scrollOffset),
+          manual: gesture.manual, mode: gesture.mode, offset: Math.round(renderer.scrollOffset),
           bounds: {
             min: Math.round(renderer.bounds.min),
             max: Math.round(renderer.bounds.max)

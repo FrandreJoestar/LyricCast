@@ -551,6 +551,49 @@ line12: h=102, 但 ys[13] = ys[12] + 67 + 16 = 244.3   ← 用了旧高度 67
 > 注：若与截图浏览器并行跑，`|diff|` 会被 CPU 抢占放大到 p50 2.9ms（消息处理延迟），
 > 单独跑即回到 0.4ms。验收时应串行执行。
 
+### 5.6 S6 实施结果：`gesture.js` 独立迁移 + 修复行间距根因
+
+**A. `gesture.js`（237 行）**：`class ScrollGesture`
+
+| 出口 | 说明 |
+|---|---|
+| `constructor({ viewport, renderer })` | 构造即绑定 pointer/wheel（不再需要单独 `bind`） |
+| `step(dt, now)` | 每帧：惯性 / 回弹 / 3s 后恢复跟随 |
+| `manual` / `mode` | 供诊断读取（`idle\|drag\|inertia\|spring`） |
+| `dispose()` | 解绑与清理 |
+
+位移统一走 `renderer.setScrollOffset()`，「用户接管」通过 `renderer.setUserScrolling()` 告知渲染层；
+`app.js` 里的 `manual*`、`dragState`、`wheelTimer`、`rubberBand`、`clampManual`、`stepManual`、
+`bindScrollGestures` 全部删除。`app.js` **1034 → 858 行**。
+
+**B. 修复行间距根因（`renderer.js`）**
+
+首轮替换后截图仍偶发「当前行与上一行译文重叠」。CDP 几何显示相邻间距为 51 而不是 16，定位到
+**向上推导目标的公式用错了行的高度**：
+
+```js
+// 旧（错）：相邻行高度不同时（译文换行）会累积错误间距
+for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i + 1].h - gapPx;
+// 新：ys 是顶边，向上推导要用当前行自身的高度
+for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i].h - gapPx;
+```
+
+这是 **S1 之前就存在的缺陷**（“每行弹簧”重写时引入），只在相邻行高度不同时显现，所以间歇复现。
+修复后 39 对相邻行的 `pitch − h` **全部等于 16（spread = 0）**。
+
+同轮保留的两个相关修复仍有效：`has-translit` 在测量前应用、`.track` 上的 `ResizeObserver`
+兜住字体/换行/音译开关引起的高度变化。
+
+**C. 回归**
+
+| 项目 | 结果 |
+|---|---|
+| `cdp-ui-func.ps1` | **8/8 PASS**（新增「相邻行间距一致」不变量：gaps 全 16、spread=0） |
+| 真实宿主 | 60.0 fps、0 运行时错误、`|diff|` p50 0.70 ms / p95 6.60 ms、行索引倒退 0 |
+| 竖屏 / 横屏截图 | 间距均匀、无重叠 |
+
+> 新不变量必须在「页面稳定后」采样（级联动画期间 pitch 会临时不等）。
+
 ---
 
 ## 6. 风险与对策

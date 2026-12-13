@@ -348,9 +348,12 @@ export class LyricsRenderer {
     const ys = new Array(n);
     if (anchor < 0 || anchor >= n) return ys;
 
+    // ys = 每行的「顶边」；相邻行的间距固定为 gapPx。
+    // 注意：向上推导时要用**当前行**的高度（ys[i+1] = ys[i] + h[i] + gap），
+    // 用成 lines[i+1].h 会在相邻行高度不同时（译文换行等）累积错误间距。
     ys[anchor] = this.viewH * ALIGN_RATIO - lines[anchor].h / 2;
     for (let i = anchor + 1; i < n; i++) ys[i] = ys[i - 1] + lines[i - 1].h + this.gapPx;
-    for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i + 1].h - this.gapPx;
+    for (let i = anchor - 1; i >= 0; i--) ys[i] = ys[i + 1] - lines[i].h - this.gapPx;
     return ys;
   }
 

@@ -97,6 +97,28 @@ try {
   $onCount = Js "document.querySelectorAll('.interlude.on').length"
   Check "进入空档时点亮并呼吸" ($null -ne $gap -and $op.Count -eq 3 -and ($op | Sort-Object -Unique).Count -gt 1) "gapLine=$($gap.gapLine) on=$onCount dots=$($op -join '/')"
 
+  # ---- 1b) 行间距不变量：相邻行 (y[i+1] − y[i] − h[i]) 必须处处相同 ----
+  # 放在最后执行：此时级联动画早已停止，且不依赖存在 active 行。
+  $pitch = Js @'
+(() => {
+  const all = [...document.querySelectorAll('.line')];
+  if (all.length < 3) return JSON.stringify({ skipped: true });
+  const ty = n => { const m = /translate3d\(0px,\s*(-?[\d.]+)px/.exec(n.style.transform || ''); return m ? +m[1] : 0; };
+  const gaps = [];
+  for (let i = 0; i < all.length - 1; i++) {
+    const y0 = all[i].offsetTop + ty(all[i]);
+    const y1 = all[i + 1].offsetTop + ty(all[i + 1]);
+    gaps.push(+(y1 - y0 - all[i].offsetHeight).toFixed(1));
+  }
+  return JSON.stringify({ gaps, spread: +(Math.max(...gaps) - Math.min(...gaps)).toFixed(1) });
+})()
+'@ | ConvertFrom-Json
+  if ($pitch.skipped) {
+    Check "相邻行间距一致" $false "行数不足，跳过"
+  } else {
+    Check "相邻行间距一致" ($pitch.spread -le 1.5) "n=$($pitch.gaps.Count) gaps=[$($pitch.gaps -join ',')] spread=$($pitch.spread)"
+  }
+
 }
 finally {
   try { $proc | Stop-Process -Force } catch {}
