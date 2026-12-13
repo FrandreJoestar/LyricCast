@@ -549,6 +549,35 @@ public void Receive(CurrentPositionChangedMessage m) {
 **回归（MediaPlayer，60s）**：`|diff|` p50 **0.30 ms** / p95 0.70 ms / max 1.3 ms；
 校准步长 −0.1…+0.4 ms；行索引倒退 0；`[pos]` 仅出现 1 次 seek 重锚与 1 条 `忽略跟随(偏差=3ms)`。
 
+### 真机复测结果（2026-12-13）
+
+用户实测：客户端 `trim` 取 **+250~300ms** 时观感正常。结合前面的机制分析，这说明
+**网易云上报的位置稳定落后约 275ms**（固定相位，不随时间增长）。
+
+这恰好解释了宿主的"无感"：它的 `TimelineSyncThreshold` 默认 **300ms**，而偏差约 275ms
+**刚好低于阈值** → 宿主永远不跟随 → 它自由运行、与真实播放对齐。我们则在切歌/Seek 时
+**硬锚到宿主值**，于是把这 275ms 的相位继承了下来，之后又被"阈值内忽略"冻结住。
+
+### 顺带修掉的一个缺陷：偏移量会被跟随逻辑吃掉
+
+`Rebuild` 里 `PositionOffsetMs` 是加在 `ResolvePosition` **之后**的，所以
+`_current.PositionMs` 含偏移，而 `ResolvePosition` 里的 `predicted` 由它推导 ——
+于是 `delta = 宿主 − (预测 + 偏移)`，偏移越大越会被判成"漂移"并逐步纠回。
+
+修复：在 `ResolvePosition` 内先把偏移减掉（`previousHostAligned = previous.PositionMs − offset`），
+所有比较与返回都在**宿主坐标系**，偏移只在 `Rebuild` 出口叠加一次。
+
+验证（`PositionOffsetMs=275`，MediaPlayer 35s）：`[pos]` 无 `纠偏`/`忽略跟随` 刷屏；
+`/api/state` 位置平滑推进（35.108 → 37.228 → 39.366s，1× 无回退）。
+
+### 结论与建议
+
+| 场景 | 做法 |
+|---|---|
+| 网易云（实测 −275ms 相位） | 插件设置 `PositionOffsetMs = 275`（服务端、所有设备共享），客户端 `trim` 复位为 0 |
+| 其它播放器 | 默认 0；如观感偏晚，用同法测一个值 |
+| 想完全自动 | 需要把 SMTC 会话/应用标识加进 DTO（协议增量），再维护「网易云 = +275」之类的默认表（宿主对 Apple Music 就是这么做的：1000ms 阈值 + 1000ms 偏移） |
+
 ### 仍待真机确认
 
 用户此前实测需要 **+470ms** 手动手前移，但该测量早于几项修复（80ms 的 `LOOKAHEAD` 误用、

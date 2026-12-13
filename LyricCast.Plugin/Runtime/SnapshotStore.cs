@@ -146,6 +146,11 @@ namespace LyricCast.Plugin.Runtime
         {
             var previous = _current;
 
+            // 快照里的位置已经叠加了 PositionOffsetMs；这里的比较与返回都在「宿主坐标系」，
+            // 否则偏移量会被当成漂移而被跟随逻辑吃掉（偏移越大越明显）。
+            var offsetMs = PositionOffsetProvider?.Invoke() ?? 0;
+            var previousHostAligned = previous.PositionMs - offsetMs;
+
             // 切歌 / 首帧：先以宿主当前值为起点。
             // 注意：播放器（如网易云）在切歌瞬间往往还报 0 或上一首的旧值，
             // 所以这个起点可能是错的 —— 由下面的「宿主前进即校正」在 1 秒内修回来。
@@ -157,13 +162,13 @@ namespace LyricCast.Plugin.Runtime
                 return (hostPositionMs, now);
             }
 
-            // 上一条锚点继续插值时，此刻应有的位置
-            var predicted = previous.PositionMs + (previous.IsPlaying ? Math.Max(0, now - previous.PositionAtUnixMs) : 0);
+            // 上一条锚点继续插值时，此刻应有的位置（宿主坐标系）
+            var predicted = previousHostAligned + (previous.IsPlaying ? Math.Max(0, now - previous.PositionAtUnixMs) : 0);
 
             // 1) 宿主重复上报同一个值（SMTC 常见的“冻结数秒”）：保持插值，避免被打回冻结值
             if (Math.Abs(hostPositionMs - _hostPositionMs) < 1.0)
             {
-                var carried = (!isPlaying && !previous.IsPlaying) ? previous.PositionMs : predicted;
+                var carried = (!isPlaying && !previous.IsPlaying) ? previousHostAligned : predicted;
                 return (Math.Max(0, carried), now);
             }
 

@@ -176,7 +176,12 @@ WebSocket 协议与 DTO 字段**未改动**。`.blp` 已重建（23 条目）。
   只在大偏差时纠偏。原因是宿主（BetterLyrics）自己的歌词视图就是「自由运行 + 阈值内忽略」
   （非 Apple Music 默认 300ms）；实测 MediaPlayer 的 `CurrentPosition` 约 **10s 才更新一次**
   且与 1× 自由运行的偏差 **≤21ms**，所以「持续跟随上报值」既无必要也会引入量化相位偏差。
-  仍待真机（网易云）以 `trim=0` 复测确认是否还需要手动偏移
+  真机复测：用户需 +250~300ms → 判定为网易云上报位置**固定落后约 275ms**
+  （恰好低于宿主的 300ms 阈值，所以宿主"无感"）。已在本机 `config.json` 设为
+  `PositionOffsetMs = 275`；**客户端 `trim` 必须复位为 0**，否则会叠加成 ~550ms 提前
+- 顺带修复：`PositionOffsetMs` 原先会被 `ResolvePosition` 的跟随判定当成漂移逐步纠回
+  （`_current.PositionMs` 含偏移 → `predicted` 也含偏移）。现在比较统一在「宿主坐标系」，
+  偏移只在 `Rebuild` 出口叠加一次
 - 横屏：`orientation: landscape` 双栏（左封面信息 / 右歌词），不是旋转竖屏
 - `prefers-reduced-motion` 直接落位、关模糊与漂移
 
